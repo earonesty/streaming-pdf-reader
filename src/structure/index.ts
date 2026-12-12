@@ -1,4 +1,4 @@
-import type { ExtractedPage, Rect, TextSpan } from "../types.js";
+import type { ExtractedPage, RasterImage, Rect, TextSpan } from "../types.js";
 import { isProseColumnTable, orderReadingColumns } from "./columns.js";
 import { semanticGeometryPage } from "./geometry.js";
 import { inferRuledTables } from "./ruled-tables.js";
@@ -52,7 +52,39 @@ export interface StructureOptions {
   minimumTableColumns?: number;
 }
 
+export interface ExtractTextOptions extends StructureOptions {
+  /** Recognize images sequentially when the page has no selectable text. */
+  ocr?: (
+    image: RasterImage,
+    page: Pick<ExtractedPage, "number" | "width" | "height" | "rotate">,
+  ) => Promise<string>;
+}
+
+/** Extract plain text in reading order, with optional OCR for image-only pages. */
+export async function extractText(
+  page: ExtractedPage,
+  { ocr, ...options }: ExtractTextOptions = {},
+): Promise<string> {
+  if (page.spans.some((span) => span.text.trim())) {
+    const { lines } = inferPageLayout(page, options);
+    return lines.map((line) => line.text).join("\n");
+  }
+  if (!ocr || !page.images?.length) return "";
+
+  const text: string[] = [];
+  for (const image of page.images) {
+    const recognized = (await ocr(image, page)).trim();
+    if (recognized) text.push(recognized);
+  }
+  return text.join("\n");
+}
+
 export function structurePage(page: ExtractedPage, options: StructureOptions = {}): StructuredPage {
+  const { lines, tables } = inferPageLayout(page, options);
+  return { page: page.number, lines, tables, blocks: inferSemanticBlocks(lines, tables) };
+}
+
+function inferPageLayout(page: ExtractedPage, options: StructureOptions) {
   const semanticPage = semanticGeometryPage(page);
   const lineTolerance = options.lineTolerance ?? 2;
   const groupedLines = groupLines(semanticPage.spans, lineTolerance);
@@ -88,12 +120,7 @@ export function structurePage(page: ExtractedPage, options: StructureOptions = {
     lineFromSpans,
     remainingProse.length > 0,
   );
-  return {
-    page: semanticPage.number,
-    lines,
-    tables,
-    blocks: inferSemanticBlocks(lines, tables),
-  };
+  return { lines, tables };
 }
 
 export function tableToRows(table: Table): string[][] {
