@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type ExtractedPage, openPdf, type TextSpan } from "../../src/index.js";
+import { type ExtractedPage, memorySource, openPdf, type TextSpan } from "../../src/index.js";
 import { fileSource } from "../../src/node.js";
-import { structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
+import { extractText, structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
+import { syntheticImagePdf } from "../helpers/synthetic-images.js";
 
 describe("structured extraction quality gate", () => {
   it("reconstructs aligned rows and formats tabular data deterministically", () => {
@@ -46,6 +47,67 @@ describe("structured extraction quality gate", () => {
     expect(structurePage(page, { minimumTableRows: 99 }).lines.map((line) => line.text)).toEqual(
       columnMajorText(),
     );
+  });
+
+  it("extracts plain text in column reading order and prefers selectable text", async () => {
+    const page = columnPage(true);
+    const ocr = async () => {
+      throw new Error("OCR should only run on pages without selectable text");
+    };
+    const scan = await openPdf(
+      memorySource(syntheticImagePdf({ id: "scan", width: 2, height: 2 })),
+    );
+    try {
+      page.images = (await scan.getPage(0)).images;
+      expect(page.images).toHaveLength(1);
+      await expect(extractText(page, { ocr, minimumTableRows: 99 })).resolves.toBe(
+        columnMajorText().join("\n"),
+      );
+    } finally {
+      scan.close();
+    }
+  });
+
+  it("passes rendered image placement and page rotation to OCR in drawing order", async () => {
+    const scan = await openPdf(
+      memorySource(
+        syntheticImagePdf({
+          id: "rotated-scan",
+          width: 2,
+          height: 2,
+          pageEntries: "/Rotate 180",
+          content: "q 200 0 0 80 0 80 cm /Im Do Q q 200 0 0 80 0 0 cm /Im Do Q",
+        }),
+      ),
+    );
+    try {
+      const page = await scan.getPage(0);
+      expect(page.spans).toEqual([]);
+      await expect(extractText(page)).resolves.toBe("");
+      const placements: number[] = [];
+      await expect(
+        extractText(page, {
+          async ocr(image, metadata) {
+            expect(metadata.rotate).toBe(180);
+            expect(image.data).toHaveLength(12);
+            const y = image.transform[5];
+            placements.push(y);
+            return y === 80 ? "  Lease agreement\nTerm: one year  " : "  ";
+          },
+        }),
+      ).resolves.toBe("Lease agreement\nTerm: one year");
+      expect(placements).toEqual([80, 0]);
+      const error = new Error("recognizer failed");
+      await expect(
+        extractText(page, {
+          async ocr() {
+            throw error;
+          },
+        }),
+      ).rejects.toBe(error);
+    } finally {
+      scan.close();
+    }
   });
 
   it("keeps inferred table rows intact inside a reading-column band", () => {
@@ -203,11 +265,16 @@ describe("structured extraction quality gate", () => {
       second: { x: 80, y: 55, transform: [0, -1, 1, 0] as TextSpan["transform"] },
     },
     {
+      rotate: 180 as const,
+      first: { x: 80, y: 120, transform: [-1, 0, 0, -1] as TextSpan["transform"] },
+      second: { x: 45, y: 120, transform: [-1, 0, 0, -1] as TextSpan["transform"] },
+    },
+    {
       rotate: 270 as const,
       first: { x: 20, y: 180, transform: [0, 1, -1, 0] as TextSpan["transform"] },
       second: { x: 20, y: 145, transform: [0, 1, -1, 0] as TextSpan["transform"] },
     },
-  ])("normalizes $rotate-degree page geometry before grouping rows", (fixture) => {
+  ])("normalizes $rotate-degree page geometry before grouping rows", async (fixture) => {
     const page: ExtractedPage = {
       number: 1,
       width: 100,
@@ -226,6 +293,7 @@ describe("structured extraction quality gate", () => {
     };
 
     expect(structurePage(page).lines.map((line) => line.text)).toEqual(["Hello world"]);
+    await expect(extractText(page)).resolves.toBe("Hello world");
   });
 
   it("keeps hyphen continuations and styled word fragments joined", () => {

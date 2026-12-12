@@ -23,7 +23,6 @@ import {
   decodePdfString,
   isPdfString,
 } from "./pdf-string.js";
-import { contentStreams } from "./streams.js";
 import { approximateAdvance, textAdvance } from "./text-advance.js";
 import {
   effectiveLineWidth,
@@ -45,15 +44,15 @@ import type { FontDecoder } from "./encoding.js";
 export async function extractPageText(
   reader: PdfObjectReader,
   page: ParsedPage,
+  bytes: Uint8Array | undefined,
   fontAssets: EmbeddedFont[] = [],
   visualSpans?: TextSpan[],
 ): Promise<TextSpan[]> {
   const fonts = await loadFonts(reader, page.resources, fontAssets);
-  const streams = await contentStreams(reader, page.dict.get("Contents"));
   const spans: TextSpan[] = [];
   const state = createTextState();
   state.ctm = pageOriginMatrix(page.mediaBox);
-  for (const bytes of streams) {
+  if (bytes) {
     await interpret(
       reader,
       bytes,

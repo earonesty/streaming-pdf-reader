@@ -1,4 +1,5 @@
 import { extractPageGraphics } from "./content/graphics.js";
+import { pageContent } from "./content/streams.js";
 import { extractPageText } from "./content/text.js";
 import { normalizePdfError } from "./errors.js";
 import type { PdfSource } from "./source.js";
@@ -54,8 +55,9 @@ export class StreamingPdfReader {
       const [x1, y1, x2, y2] = page.mediaBox;
       const fonts: EmbeddedFont[] = [];
       const visualSpans: ExtractedPage["spans"] = [];
-      const spans = await extractPageText(this.#objects, page, fonts, visualSpans);
-      const { fills, paths, images } = await extractPageGraphics(this.#objects, page);
+      const content = await pageContent(this.#objects, page.dict.get("Contents"));
+      const spans = await extractPageText(this.#objects, page, content, fonts, visualSpans);
+      const { fills, paths, images } = await extractPageGraphics(this.#objects, page, content);
       for (const span of spans) span.source.page = index + 1;
       for (const span of visualSpans) span.source.page = index + 1;
       return {

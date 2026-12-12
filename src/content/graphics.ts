@@ -15,7 +15,6 @@ import {
   transformPoint,
 } from "./graphics-matrix.js";
 import { shadingColor } from "./shading.js";
-import { contentStreams } from "./streams.js";
 import { effectiveLineWidth, pageOriginMatrix } from "./text-matrix.js";
 
 interface GraphicsState {
@@ -58,13 +57,14 @@ interface GraphicsState {
 export async function extractPageGraphics(
   reader: PdfObjectReader,
   page: ParsedPage,
+  bytes: Uint8Array | undefined,
 ): Promise<{ fills: VectorFill[]; paths: VectorPath[]; images: RasterImage[] }> {
   const fills: VectorFill[] = [];
   const paths: VectorPath[] = [];
   const images: RasterImage[] = [];
   const state = createState();
   state.ctm = pageOriginMatrix(page.mediaBox);
-  for (const bytes of await contentStreams(reader, page.dict.get("Contents"))) {
+  if (bytes) {
     await interpret(reader, bytes, state, page.resources, fills, paths, images, 0, new Set());
   }
   return { fills, paths, images };
