@@ -14,23 +14,27 @@ describe("bounded ToUnicode ranges", () => {
       [3, "C"],
     ]);
   });
-  it("ignores incomplete sections after complete sections", () => {
+  it("ignores mappings and section markers inside comments", () => {
     const result = parseToUnicode(
       new TextEncoder().encode(`begincodespacerange
 <00> <ff>
 endcodespacerange
 beginbfchar
 <01> <0041>
+% <01> <005a>
 endbfchar
 beginbfrange
 <02> <03> [<0042> <0043>]
 endbfrange
 begincodespacerange
 <0000> <ffff>
+% endcodespacerange
 beginbfchar
 <01> <005a>
+% endbfchar
 beginbfrange
-<02> <03> <005a>`),
+<02> <03> <005a>
+% endbfrange`),
     );
     expect(result.codeSpaceRanges).toEqual([{ width: 1, start: 0, end: 255 }]);
     expect([...result.mapping.values()]).toEqual(["A", "B", "C"]);

@@ -22,7 +22,7 @@ function completeBlocks(text: string, endMarker: string, pattern: RegExp) {
 }
 
 export function parseToUnicode(bytes: Uint8Array): UnicodeMap {
-  const text = new TextDecoder("latin1").decode(bytes);
+  const text = new TextDecoder("latin1").decode(bytes).replace(/%[^\r\n]*/g, "");
   const mapping = new Map<number, string>();
   const sourceWidths: number[] = [];
   const codeSpaceRanges: UnicodeMap["codeSpaceRanges"] = [];
