@@ -5,14 +5,46 @@ const parse = (body: string) =>
   parseToUnicode(new TextEncoder().encode(`1 beginbfrange\n${body}\nendbfrange`));
 
 describe("bounded ToUnicode ranges", () => {
-  it("preserves sequential and array ranges", () => {
+  it("preserves sequential ranges and array ranges with mixed whitespace", () => {
     expect([...parse("<0001> <0003> <0041>").mapping.values()]).toEqual(["A", "B", "C"]);
-    const array = parse("<0001> <0003> [<0041> <0042> <0043>]");
+    const array = parse("<0001> <0003> [\n\t<0041><0042> \r\n <0043>\t]");
     expect([...array.mapping.entries()]).toEqual([
       [1, "A"],
       [2, "B"],
       [3, "C"],
     ]);
+  });
+  it("ignores mappings and section markers inside comments", () => {
+    const result = parseToUnicode(
+      new TextEncoder().encode(`begincodespacerange
+<00> <ff>
+endcodespacerange
+beginbfchar
+<01> <0041>
+% <01> <005a>
+endbfchar
+beginbfrange
+<02> <03> [<0042> <0043>]
+endbfrange
+begincodespacerange
+<0000> <ffff>
+% endcodespacerange
+beginbfchar
+<01> <005a>
+% endbfchar
+beginbfrange
+<02> <03> <005a>
+% endbfrange`),
+    );
+    expect(result.codeSpaceRanges).toEqual([{ width: 1, start: 0, end: 255 }]);
+    expect([...result.mapping.values()]).toEqual(["A", "B", "C"]);
+  });
+  it("keeps same-line declarations after literal strings containing percent signs", () => {
+    const text = String.raw`/Notice (Outer (inner\) 100%) text) def 1 beginbfchar
+<01> <0041> % <01> <005a>
+endbfchar`;
+    const result = parseToUnicode(new TextEncoder().encode(text));
+    expect([...result.mapping.entries()]).toEqual([[1, "A"]]);
   });
   it("accepts the complete 65,536-code range", () => {
     const result = parse("<0000> <ffff> <0000>");

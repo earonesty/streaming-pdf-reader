@@ -15,13 +15,49 @@ export function decodeUtf16Bytes(bytes: Uint8Array): string {
   return output;
 }
 
+function completeBlocks(text: string, endMarker: string, pattern: RegExp) {
+  const lastEnd = text.lastIndexOf(endMarker);
+  // Skip trailing input that cannot contain a complete block.
+  return (lastEnd < 0 ? "" : text.slice(0, lastEnd + endMarker.length)).matchAll(pattern);
+}
+
+function stripCMapComments(text: string): string {
+  if (!text.includes("%")) return text;
+
+  const parts: string[] = [];
+  let segmentStart = 0;
+  let literalDepth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (literalDepth > 0 && character === "\\") {
+      index += 1;
+    } else if (character === "(") {
+      literalDepth += 1;
+    } else if (character === ")" && literalDepth > 0) {
+      literalDepth -= 1;
+    } else if (character === "%" && literalDepth === 0) {
+      parts.push(text.slice(segmentStart, index));
+      do {
+        index += 1;
+      } while (index < text.length && text[index] !== "\r" && text[index] !== "\n");
+      segmentStart = index;
+    }
+  }
+  parts.push(text.slice(segmentStart));
+  return parts.join("");
+}
+
 export function parseToUnicode(bytes: Uint8Array): UnicodeMap {
-  const text = new TextDecoder("latin1").decode(bytes);
+  const text = stripCMapComments(new TextDecoder("latin1").decode(bytes));
   const mapping = new Map<number, string>();
   const sourceWidths: number[] = [];
   const codeSpaceRanges: UnicodeMap["codeSpaceRanges"] = [];
   let expansionsRemaining = 65536;
-  for (const block of text.matchAll(/begincodespacerange([\s\S]*?)endcodespacerange/g)) {
+  for (const block of completeBlocks(
+    text,
+    "endcodespacerange",
+    /begincodespacerange([\s\S]*?)endcodespacerange/g,
+  )) {
     for (const match of (block[1] ?? "").matchAll(/<([0-9a-f]+)>\s*<([0-9a-f]+)>/gi)) {
       const startHex = match[1];
       const endHex = match[2];
@@ -35,7 +71,7 @@ export function parseToUnicode(bytes: Uint8Array): UnicodeMap {
       });
     }
   }
-  for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+  for (const block of completeBlocks(text, "endbfchar", /beginbfchar([\s\S]*?)endbfchar/g)) {
     for (const match of (block[1] ?? "").matchAll(/<([0-9a-f]+)>\s*<([0-9a-f]+)>/gi)) {
       const source = match[1];
       const destination = match[2];
@@ -45,11 +81,12 @@ export function parseToUnicode(bytes: Uint8Array): UnicodeMap {
       }
     }
   }
-  for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+  for (const block of completeBlocks(text, "endbfrange", /beginbfrange([\s\S]*?)endbfrange/g)) {
     // Consume each complete declaration once; scalar triples inside an array
     // are destination values, not independent ranges or extra expansion work.
+    // Match leading array whitespace once and let each entry own its trailing whitespace.
     for (const match of (block[1] ?? "").matchAll(
-      /<([0-9a-f]+)>\s*<([0-9a-f]+)>\s*(?:<([0-9a-f]+)>|\[((?:\s*<[0-9a-f]+>\s*)+)\])/gi,
+      /<([0-9a-f]+)>\s*<([0-9a-f]+)>\s*(?:<([0-9a-f]+)>|\[\s*((?:<[0-9a-f]+>\s*)+)\])/gi,
     )) {
       const startHex = match[1];
       const endHex = match[2];
