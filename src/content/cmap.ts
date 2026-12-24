@@ -21,8 +21,34 @@ function completeBlocks(text: string, endMarker: string, pattern: RegExp) {
   return (lastEnd < 0 ? "" : text.slice(0, lastEnd + endMarker.length)).matchAll(pattern);
 }
 
+function stripCMapComments(text: string): string {
+  if (!text.includes("%")) return text;
+
+  const parts: string[] = [];
+  let segmentStart = 0;
+  let literalDepth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (literalDepth > 0 && character === "\\") {
+      index += 1;
+    } else if (character === "(") {
+      literalDepth += 1;
+    } else if (character === ")" && literalDepth > 0) {
+      literalDepth -= 1;
+    } else if (character === "%" && literalDepth === 0) {
+      parts.push(text.slice(segmentStart, index));
+      do {
+        index += 1;
+      } while (index < text.length && text[index] !== "\r" && text[index] !== "\n");
+      segmentStart = index;
+    }
+  }
+  parts.push(text.slice(segmentStart));
+  return parts.join("");
+}
+
 export function parseToUnicode(bytes: Uint8Array): UnicodeMap {
-  const text = new TextDecoder("latin1").decode(bytes).replace(/%[^\r\n]*/g, "");
+  const text = stripCMapComments(new TextDecoder("latin1").decode(bytes));
   const mapping = new Map<number, string>();
   const sourceWidths: number[] = [];
   const codeSpaceRanges: UnicodeMap["codeSpaceRanges"] = [];
