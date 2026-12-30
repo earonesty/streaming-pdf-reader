@@ -22,6 +22,7 @@ const acceptedOracleDifferences = new Map([
 
 const results = [];
 for (const [index, fixture] of manifest.fixtures.entries()) {
+  console.log(`Starting corpus fixture ${index + 1}/${manifest.fixtures.length}: ${fixture.id}`);
   const comparison = await compareFixture(fixture);
   const acceptedReason = acceptedOracleDifferences.get(fixture.id);
   const result =
