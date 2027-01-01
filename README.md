@@ -121,6 +121,35 @@ the image before reading it. `extractText()` calls the callback sequentially
 in image drawing order and joins the nonempty results with newlines. The
 default result for an image-only page is an empty string.
 
+### Browser requests to another origin
+
+Configure the PDF host to allow your app's origin. For ranged reads, a request for
+`Range: bytes=0-0` should return HTTP 206 and headers like these (replace the origin
+and file size with your own):
+
+```http
+Access-Control-Allow-Origin: https://app.example.com
+Access-Control-Expose-Headers: Content-Range
+Content-Range: bytes 0-0/123456
+```
+
+If you also expose a strong `ETag`, the reader sends `If-Range` on subsequent reads.
+Allow `If-Range` in the host's CORS preflight response in that case.
+
+To diagnose a browser failure, run this from your app's origin:
+
+```js
+const response = await fetch("https://files.example.com/large.pdf", {
+  headers: { Range: "bytes=0-0" },
+});
+console.log(response.status, response.headers.get("Content-Range"));
+await response.body?.cancel();
+```
+
+A `200` means the host ignored the range and sent the full file. With a `206`,
+check the browser's Network panel if the logged header is `null`. If the header
+appears there, the host sent it but did not expose it to JavaScript.
+
 ## v1 support
 
 The v1 parser supports:
