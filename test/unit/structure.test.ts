@@ -106,6 +106,21 @@ describe("structured extraction quality gate", () => {
     await expect(extractText(page)).resolves.toBe("א ב ג ד\nא ב ג ד\nא ב ג ד");
   });
 
+  it("separates adjacent RTL cells in a mixed-direction table", () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 400,
+      height: 200,
+      rotate: 0,
+      spans: [150, 130, 110].flatMap((y) => [
+        span("ID", 20, y, 20),
+        { ...span("אב", 120, y, 20), direction: "rtl" as const },
+        { ...span("גד", 220, y, 20), direction: "rtl" as const },
+      ]),
+    };
+    expect(structuredTableRows(page)).toEqual(Array.from({ length: 3 }, () => ["ID", "אב", "גד"]));
+  });
+
   it("passes grayscale scans to OCR as RGB pixels", async () => {
     const fixture = imageFixtures.find((item) => item.id === "gray-8bit");
     if (!fixture) throw new Error("missing grayscale fixture");

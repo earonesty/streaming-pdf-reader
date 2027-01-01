@@ -533,9 +533,15 @@ function joinSpans(spans: TextSpan[]): string {
 }
 
 function horizontalGap(previous: TextSpan, current: TextSpan): number {
-  return previous.direction === "rtl" && current.direction === "rtl"
-    ? previous.bounds.x - (current.bounds.x + current.bounds.width)
-    : current.bounds.x - (previous.bounds.x + previous.bounds.width);
+  // Mixed lines use geometric order even within an RTL run.
+  if (
+    previous.bounds.x > current.bounds.x &&
+    previous.direction === "rtl" &&
+    current.direction === "rtl"
+  ) {
+    return previous.bounds.x - (current.bounds.x + current.bounds.width);
+  }
+  return current.bounds.x - (previous.bounds.x + previous.bounds.width);
 }
 
 function shouldInsertSpace(previous: TextSpan, current: TextSpan): boolean {
