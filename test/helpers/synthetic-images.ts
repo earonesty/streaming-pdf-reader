@@ -38,6 +38,7 @@ export const imageFixtures: ImageFixture[] = [
     id: "gray-8bit",
     colorSpace: "/DeviceGray",
     pixels: Uint8Array.of(0, 80, 160, 240),
+    issue: "browser smooths image despite default PDF Interpolate false",
   },
   {
     id: "gray-1bit",
