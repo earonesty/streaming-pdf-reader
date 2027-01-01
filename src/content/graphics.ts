@@ -14,6 +14,7 @@ import {
   pdfMatrix,
   transformPoint,
 } from "./graphics-matrix.js";
+import { rasterPixels } from "./raster.js";
 import { shadingColor } from "./shading.js";
 import { effectiveLineWidth, pageOriginMatrix } from "./text-matrix.js";
 
@@ -525,7 +526,6 @@ async function rasterImage(
   const width = stream.dict.get("Width");
   const height = stream.dict.get("Height");
   const bits = stream.dict.get("BitsPerComponent");
-  const filter = stream.dict.get("Filter");
   if (
     typeof width !== "number" ||
     typeof height !== "number" ||
@@ -537,58 +537,14 @@ async function rasterImage(
   ) {
     return undefined;
   }
-  const jpeg = await jpegBytes(reader, stream, filter);
-  if (jpeg) {
-    return {
-      width,
-      height,
-      format: "jpeg",
-      data: jpeg,
-      transform: [...state.ctm],
-      ...(state.fillOpacity !== 1 ? { opacity: state.fillOpacity } : {}),
-      ...(state.clips.length > 0 ? { clips: state.clips.map((clip) => ({ ...clip })) } : {}),
-    };
-  }
-  if (!isName(stream.dict.get("ColorSpace"), "DeviceRGB") || !supportedRasterFilters(filter)) {
-    return undefined;
-  }
-  const data = await reader.decodeStream(stream);
-  if (data.length !== width * height * 3) return undefined;
+  const pixels = await rasterPixels(reader, stream, width, height);
+  if (!pixels) return undefined;
   return {
     width,
     height,
-    format: "rgb",
-    data,
+    ...pixels,
     transform: [...state.ctm],
     ...(state.fillOpacity !== 1 ? { opacity: state.fillOpacity } : {}),
     ...(state.clips.length > 0 ? { clips: state.clips.map((clip) => ({ ...clip })) } : {}),
   };
-}
-
-async function jpegBytes(
-  reader: PdfObjectReader,
-  stream: Extract<Awaited<ReturnType<PdfObjectReader["resolve"]>>, { type: "stream" }>,
-  filter: PdfValue | undefined,
-): Promise<Uint8Array | undefined> {
-  const filters = Array.isArray(filter) ? filter : filter === undefined ? [] : [filter];
-  const terminal = filters.at(-1);
-  if (!isName(terminal) || !["DCTDecode", "DCT"].includes(terminal.value)) return undefined;
-  const prefix = filters.slice(0, -1);
-  if (!supportedRasterFilters(prefix)) return undefined;
-  if (prefix.length === 0) return stream.bytes;
-  const dict = new Map(stream.dict);
-  dict.set("Filter", prefix);
-  const parameters = stream.dict.get("DecodeParms") ?? stream.dict.get("DP");
-  if (Array.isArray(parameters)) dict.set("DecodeParms", parameters.slice(0, -1));
-  return reader.decodeStream({ ...stream, dict });
-}
-
-function supportedRasterFilters(value: PdfValue | undefined): boolean {
-  if (value === undefined) return true;
-  const filters = Array.isArray(value) ? value : [value];
-  return filters.every(
-    (filter) =>
-      isName(filter) &&
-      ["FlateDecode", "Fl", "LZWDecode", "LZW", "ASCIIHexDecode", "AHx"].includes(filter.value),
-  );
 }

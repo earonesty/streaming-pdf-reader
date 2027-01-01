@@ -29,16 +29,16 @@ from fitting the image to the page. The high-resolution fixture is 2400 x 3200
 pixels (23,040,000 decoded RGB bytes); this is a correctness probe, not a memory
 benchmark or a test of arbitrary image sizes.
 
-The current baseline has **10 cases with visual parity and 8 known visual gaps**.
+The current baseline has **11 cases with visual parity and 7 known visual gaps**.
 Baseline mode asserts parity for supported cases and an actual measured mismatch
 for each named gap; a successful baseline run does not mean all images render
-correctly. To make all eight gaps fail as desired-behavior tests:
+correctly. To make all seven gaps fail as desired-behavior tests:
 
 ```sh
 SYNTHETIC_IMAGE_ORACLE=1 SYNTHETIC_IMAGE_STRICT=1 pnpm exec vitest run test/oracle/synthetic-images.test.ts
 ```
 
-Known gaps: 8-bit grayscale, 1-bit grayscale, CMYK, and indexed images disappear;
+Known gaps: 1-bit grayscale, CMYK, and indexed images disappear;
 Decode inversion and soft masks are ignored; low-resolution images are smoothed;
 and a vector fill painted after an image is incorrectly placed behind it.
 Promote a fixed case by removing its `issue` annotation. Setup, extraction,

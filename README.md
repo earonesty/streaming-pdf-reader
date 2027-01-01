@@ -108,13 +108,15 @@ const text = await extractText(firstPage);
 ```
 
 `extractText()` reconstructs spacing and line breaks in reading order,
-including on rotated pages. Raw `page.spans` use native PDF coordinates.
+including on rotated pages. Both structurePage and extractText retain the logical
+order of right-to-left spans on the same baseline. Raw `page.spans` use native PDF coordinates.
 `page.rotate` records the page's clockwise display rotation separately.
 
 Pass `{ ocr }` to use your own recognizer on pages without selectable text.
 The async callback receives a `RasterImage` and page metadata, including
 `rotate`. The image has JPEG bytes or RGB pixels and its PDF placement
-transform. The recognizer can use the placement and page rotation to orient
+transform. The reader expands 8-bit DeviceGray scans to RGB within the
+decoded stream byte limit. The recognizer can use the placement and page rotation to orient
 the image before reading it. `extractText()` calls the callback sequentially
 in image drawing order and joins the nonempty results with newlines. The
 default result for an image-only page is an empty string.

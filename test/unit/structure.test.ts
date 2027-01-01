@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type ExtractedPage, memorySource, openPdf, type TextSpan } from "../../src/index.js";
 import { fileSource } from "../../src/node.js";
 import { extractText, structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
-import { syntheticImagePdf } from "../helpers/synthetic-images.js";
+import { imageFixtures, syntheticImagePdf } from "../helpers/synthetic-images.js";
 
 describe("structured extraction quality gate", () => {
   it("reconstructs aligned rows and formats tabular data deterministically", () => {
@@ -63,6 +63,44 @@ describe("structured extraction quality gate", () => {
       await expect(extractText(page, { ocr, minimumTableRows: 99 })).resolves.toBe(
         columnMajorText().join("\n"),
       );
+    } finally {
+      scan.close();
+    }
+  });
+
+  it("keeps RTL spans in logical order on each baseline", async () => {
+    const rtl = (text: string, x: number, y: number) => ({
+      ...span(text, x, y, 20),
+      direction: "rtl" as const,
+    });
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      spans: [rtl("שלום", 90, 120), rtl("עולם", 60, 120), rtl("אב", 40, 120), rtl("סוף", 80, 100)],
+    };
+    expect(structurePage(page).lines.map((line) => line.text)).toEqual(["שלום עולםאב", "סוף"]);
+    await expect(extractText(page)).resolves.toBe("שלום עולםאב\nסוף");
+  });
+
+  it("passes grayscale scans to OCR as RGB pixels", async () => {
+    const fixture = imageFixtures.find((item) => item.id === "gray-8bit");
+    if (!fixture) throw new Error("missing grayscale fixture");
+    const scan = await openPdf(memorySource(syntheticImagePdf(fixture)));
+    try {
+      const page = await scan.getPage(0);
+      await expect(
+        extractText(page, {
+          async ocr(image) {
+            expect(image.format).toBe("rgb");
+            expect(image.data).toEqual(
+              Uint8Array.of(0, 0, 0, 80, 80, 80, 160, 160, 160, 240, 240, 240),
+            );
+            return "scan";
+          },
+        }),
+      ).resolves.toBe("scan");
     } finally {
       scan.close();
     }

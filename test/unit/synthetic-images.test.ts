@@ -58,7 +58,29 @@ describe("synthetic raster image extraction", () => {
     }
   });
 
-  for (const id of ["gray-8bit", "gray-1bit", "cmyk", "indexed"]) {
+  it("honors inverted grayscale samples and bounds the expanded RGB allocation", async () => {
+    const pdf = syntheticImagePdf({
+      id: "inverted-gray",
+      content: "/Im Do",
+      colorSpace: "/DeviceGray",
+      pixels: Uint8Array.of(0, 80, 160, 240),
+      imageEntries: "/Decode [1 0]",
+    });
+    const reader = await openPdf(memorySource(pdf));
+    const bounded = await openPdf(memorySource(pdf), { maxDecodedStreamBytes: 10 });
+    try {
+      const image = (await reader.getPage(0)).images?.[0];
+      expect(image?.data).toEqual(
+        Uint8Array.of(255, 255, 255, 175, 175, 175, 95, 95, 95, 15, 15, 15),
+      );
+      await expect(bounded.getPage(0)).rejects.toThrow(/expanded grayscale image/);
+    } finally {
+      reader.close();
+      bounded.close();
+    }
+  });
+
+  for (const id of ["gray-1bit", "cmyk", "indexed"]) {
     it.fails(`known gap: ${id} should yield an image`, async () => {
       const fixture = imageFixtures.find((fixture) => fixture.id === id);
       if (!fixture) throw new Error(`Missing fixture ${id}`);

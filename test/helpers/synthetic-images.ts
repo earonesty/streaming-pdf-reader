@@ -38,7 +38,6 @@ export const imageFixtures: ImageFixture[] = [
     id: "gray-8bit",
     colorSpace: "/DeviceGray",
     pixels: Uint8Array.of(0, 80, 160, 240),
-    issue: "grayscale image omitted",
   },
   {
     id: "gray-1bit",

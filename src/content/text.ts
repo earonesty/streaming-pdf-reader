@@ -23,6 +23,7 @@ import {
   decodePdfString,
   isPdfString,
 } from "./pdf-string.js";
+import { pageContent } from "./streams.js";
 import { approximateAdvance, textAdvance } from "./text-advance.js";
 import {
   effectiveLineWidth,
@@ -44,18 +45,18 @@ import type { FontDecoder } from "./encoding.js";
 export async function extractPageText(
   reader: PdfObjectReader,
   page: ParsedPage,
-  bytes: Uint8Array | undefined,
   fontAssets: EmbeddedFont[] = [],
   visualSpans?: TextSpan[],
-): Promise<TextSpan[]> {
+): Promise<{ spans: TextSpan[]; content: Uint8Array | undefined }> {
   const fonts = await loadFonts(reader, page.resources, fontAssets);
+  const content = await pageContent(reader, page.dict.get("Contents"));
   const spans: TextSpan[] = [];
   const state = createTextState();
   state.ctm = pageOriginMatrix(page.mediaBox);
-  if (bytes) {
+  if (content) {
     await interpret(
       reader,
-      bytes,
+      content,
       state,
       fonts,
       fontAssets,
@@ -82,7 +83,7 @@ export async function extractPageText(
   }
   visualSpans?.push(...spans.map(asVisualSpan));
   await attachPageLinks(reader, page, spans);
-  return reorderBidiLines(spans);
+  return { spans: reorderBidiLines(spans), content };
 }
 function asVisualSpan(span: TextSpan): TextSpan {
   const arabic = /[\u0600-\u08ff\ufb50-\ufdff\ufe70-\ufeff]/u.test(span.text);

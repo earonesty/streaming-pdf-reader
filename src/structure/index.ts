@@ -182,6 +182,7 @@ function groupHorizontalLines(spans: TextSpan[], tolerance: number): TextLine[] 
     const sameBaseline = Math.abs((row?.[0]?.bounds.y ?? Number.NaN) - span.bounds.y) <= tolerance;
     const continuesForward =
       !previous ||
+      (previous.direction === "rtl" && span.direction === "rtl") ||
       span.bounds.x >= previous.bounds.x - Math.max(tolerance, previous.fontSize * 0.25);
     if (row && sameBaseline && continuesForward) row.push(span);
     else rows.push([span]);
@@ -242,7 +243,10 @@ function groupRowsByBaseline(rows: TextSpan[][], tolerance: number): number[][] 
 
 function textLines(rows: TextSpan[][], reasons = ["shared-baseline"]): TextLine[] {
   return rows.map((row) => {
-    row.sort((left, right) => left.bounds.x - right.bounds.x);
+    // The bidi pass already put RTL runs in logical reading order.
+    if (!row.every((span) => span.direction === "rtl")) {
+      row.sort((left, right) => left.bounds.x - right.bounds.x);
+    }
     return {
       type: "line",
       bounds: union(row.map((span) => span.bounds)),
@@ -529,7 +533,10 @@ function joinSpans(spans: TextSpan[]): string {
 function shouldInsertSpace(previous: TextSpan, current: TextSpan): boolean {
   if (/\s$/u.test(previous.text) || /^\s/u.test(current.text)) return false;
   if (current.hasLeadingSpace) return true;
-  const gap = current.bounds.x - (previous.bounds.x + previous.bounds.width);
+  const gap =
+    previous.direction === "rtl" && current.direction === "rtl"
+      ? previous.bounds.x - (current.bounds.x + current.bounds.width)
+      : current.bounds.x - (previous.bounds.x + previous.bounds.width);
   if (/^[.!?]$/u.test(previous.text) && /^\p{Lu}/u.test(current.text)) {
     return gap > current.fontSize * 0.18;
   }
