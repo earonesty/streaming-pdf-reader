@@ -4,6 +4,15 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (for example, v0.2.12)
+        required: true
+        type: string
+
+concurrency:
+  group: publish-${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -11,16 +20,38 @@ permissions:
 jobs:
   publish:
     name: Publish packages
+    if: github.event_name == 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     environment: npm
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     permissions:
       contents: read
       id-token: write
     steps:
+      - name: Check release tag format
+        run: |
+          version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$RELEASE_TAG" =~ $version_pattern ]]; then
+            echo "Expected a version tag such as v0.2.12."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           lfs: true
+      - name: Verify recovery tag is on the default branch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+          # GitHub dispatches the recovery workflow from the default branch.
+          # npm provenance identifies that workflow commit. Record the source separately.
+          {
+            echo "Package source: $RELEASE_TAG at $(git rev-parse HEAD)"
+            echo "Recovery workflow and npm provenance: $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/action-setup@v6
         with:
           version: 10.30.3
@@ -32,10 +63,8 @@ jobs:
       - name: Use an OIDC-capable npm CLI
         run: npm install --global npm@11.11.0
       - name: Verify tag and package versions
-        env:
-          TAG_VERSION: ${{ github.ref_name }}
         run: |
-          TAG_VERSION="${TAG_VERSION#v}"
+          TAG_VERSION="${RELEASE_TAG#v}"
           READER_VERSION=$(node --print "require('./package.json').version")
           WRITER_VERSION=$(node --print "require('./packages/html-writer/package.json').version")
           test "$TAG_VERSION" = "$READER_VERSION"
@@ -48,9 +77,40 @@ jobs:
           sudo apt-get install --yes poppler-utils
           pdftohtml -v
       - name: Validate release
-        run: pnpm release:quality
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$RELEASE_TAG" == v0.2.12 ]]; then
+            # Instrument the already-tagged validator for this run only.
+            trap 'git restore -- scripts/parity-report.mjs' EXIT
+            sed -i '/^  const comparison = await compareFixture(fixture);/i\  console.log(`Starting corpus fixture ${index + 1}/${manifest.fixtures.length}: ${fixture.id}`);' scripts/parity-report.mjs
+            grep -Fq 'Starting corpus fixture' scripts/parity-report.mjs
+          fi
+          pnpm release:quality
+      - name: Check for previously published packages
+        id: published
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          const require = createRequire(import.meta.url);
+          for (const [key, path] of [["reader", "./package.json"], ["writer", "./packages/html-writer/package.json"]]) {
+            const { name, version } = require(path);
+            const url = `https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`;
+            const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+            if (response.status === 404) continue;
+            if (!response.ok) throw new Error(`Registry lookup for ${name} failed: ${response.status}`);
+            const metadata = await response.json();
+            if (metadata.name !== name || metadata.version !== version) {
+              throw new Error(`Unexpected registry response for ${name}@${version}`);
+            }
+            console.log(`Skipping published ${name}@${version}`);
+            appendFileSync(process.env.GITHUB_OUTPUT, `${key}=true\n`);
+          }
+          NODE
       - name: Publish reader
+        if: steps.published.outputs.reader != 'true'
         run: npm publish --ignore-scripts --access public
       - name: Publish HTML writer
+        if: steps.published.outputs.writer != 'true'
         working-directory: packages/html-writer
         run: npm publish --ignore-scripts --access public
