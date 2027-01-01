@@ -44,7 +44,14 @@ jobs:
           lfs: true
       - name: Verify recovery tag is on the default branch
         if: github.event_name == 'workflow_dispatch'
-        run: git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+        run: |
+          git merge-base --is-ancestor HEAD "$GITHUB_SHA"
+          # GitHub dispatches the recovery workflow from the default branch.
+          # npm provenance identifies that workflow commit. Record the source separately.
+          {
+            echo "Package source: $RELEASE_TAG at $(git rev-parse HEAD)"
+            echo "Recovery workflow and npm provenance: $GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/action-setup@v6
         with:
           version: 10.30.3
@@ -78,8 +85,32 @@ jobs:
             grep -Fq 'Starting corpus fixture' scripts/parity-report.mjs
           fi
           pnpm release:quality
+      - name: Check for previously published packages
+        id: published
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          const require = createRequire(import.meta.url);
+          for (const [key, path] of [["reader", "./package.json"], ["writer", "./packages/html-writer/package.json"]]) {
+            const { name, version } = require(path);
+            const url = `https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`;
+            const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+            if (response.status === 404) continue;
+            if (!response.ok) throw new Error(`Registry lookup for ${name} failed: ${response.status}`);
+            const metadata = await response.json();
+            if (metadata.name !== name || metadata.version !== version) {
+              throw new Error(`Unexpected registry response for ${name}@${version}`);
+            }
+            console.log(`Skipping published ${name}@${version}`);
+            appendFileSync(process.env.GITHUB_OUTPUT, `${key}=true\n`);
+          }
+          NODE
       - name: Publish reader
+        if: steps.published.outputs.reader != 'true'
         run: npm publish --ignore-scripts --access public
       - name: Publish HTML writer
+        if: steps.published.outputs.writer != 'true'
         working-directory: packages/html-writer
         run: npm publish --ignore-scripts --access public
