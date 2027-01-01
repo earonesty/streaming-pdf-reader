@@ -475,10 +475,12 @@ function splitCells(line: TextLine): Array<{ bounds: Rect; spans: TextSpan[] }> 
   for (const span of line.spans) {
     const current = cells.at(-1);
     const previous = current?.at(-1);
-    const gap = previous ? span.bounds.x - previous.bounds.x - previous.bounds.width : 0;
+    const gap = previous ? horizontalGap(previous, span) : 0;
     if (current && previous && gap <= Math.max(18, span.fontSize * 2)) current.push(span);
     else cells.push([span]);
   }
+  // Column indices follow page geometry. Keep each cell's spans in reading order.
+  if (line.spans.every((span) => span.direction === "rtl")) cells.reverse();
   return cells.map((spans) => ({ bounds: union(spans.map((span) => span.bounds)), spans }));
 }
 
@@ -530,13 +532,16 @@ function joinSpans(spans: TextSpan[]): string {
   return output.trim();
 }
 
+function horizontalGap(previous: TextSpan, current: TextSpan): number {
+  return previous.direction === "rtl" && current.direction === "rtl"
+    ? previous.bounds.x - (current.bounds.x + current.bounds.width)
+    : current.bounds.x - (previous.bounds.x + previous.bounds.width);
+}
+
 function shouldInsertSpace(previous: TextSpan, current: TextSpan): boolean {
   if (/\s$/u.test(previous.text) || /^\s/u.test(current.text)) return false;
   if (current.hasLeadingSpace) return true;
-  const gap =
-    previous.direction === "rtl" && current.direction === "rtl"
-      ? previous.bounds.x - (current.bounds.x + current.bounds.width)
-      : current.bounds.x - (previous.bounds.x + previous.bounds.width);
+  const gap = horizontalGap(previous, current);
   if (/^[.!?]$/u.test(previous.text) && /^\p{Lu}/u.test(current.text)) {
     return gap > current.fontSize * 0.18;
   }

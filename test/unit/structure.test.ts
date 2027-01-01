@@ -84,6 +84,28 @@ describe("structured extraction quality gate", () => {
     await expect(extractText(page)).resolves.toBe("שלום עולםאב\nסוף");
   });
 
+  it("keeps RTL table columns in geometric order and line text in logical order", async () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 400,
+      height: 200,
+      rotate: 0,
+      spans: [150, 130, 110].flatMap((y) =>
+        Array.from("אבגד", (text, index) => ({
+          ...span(text, 320 - 100 * index, y, 20, 10),
+          direction: "rtl" as const,
+        })),
+      ),
+    };
+    const { tables } = structurePage(page);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]?.columns).toEqual([20, 120, 220, 320]);
+    const table = tables[0];
+    if (!table) throw new Error("missing RTL table");
+    expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => ["ד", "ג", "ב", "א"]));
+    await expect(extractText(page)).resolves.toBe("א ב ג ד\nא ב ג ד\nא ב ג ד");
+  });
+
   it("passes grayscale scans to OCR as RGB pixels", async () => {
     const fixture = imageFixtures.find((item) => item.id === "gray-8bit");
     if (!fixture) throw new Error("missing grayscale fixture");
@@ -123,17 +145,24 @@ describe("structured extraction quality gate", () => {
       expect(page.spans).toEqual([]);
       await expect(extractText(page)).resolves.toBe("");
       const placements: number[] = [];
-      await expect(
-        extractText(page, {
-          async ocr(image, metadata) {
-            expect(metadata.rotate).toBe(180);
-            expect(image.data).toHaveLength(12);
-            const y = image.transform[5];
-            placements.push(y);
-            return y === 80 ? "  Lease agreement\nTerm: one year  " : "  ";
-          },
-        }),
-      ).resolves.toBe("Lease agreement\nTerm: one year");
+      let releaseFirst!: () => void;
+      const firstScan = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const result = extractText(page, {
+        async ocr(image, metadata) {
+          expect(metadata.rotate).toBe(180);
+          expect(image.data).toHaveLength(12);
+          const y = image.transform[5];
+          placements.push(y);
+          if (y === 80) await firstScan;
+          return y === 80 ? "  Lease agreement\nTerm: one year  " : "  ";
+        },
+      });
+      await Promise.resolve();
+      expect(placements).toEqual([80]);
+      releaseFirst();
+      await expect(result).resolves.toBe("Lease agreement\nTerm: one year");
       expect(placements).toEqual([80, 0]);
       const error = new Error("recognizer failed");
       await expect(
