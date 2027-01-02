@@ -66,7 +66,7 @@ export const imageFixtures: ImageFixture[] = [
     imageEntries: "/Decode [1 0 1 0 1 0]",
     issue: "image Decode array ignored",
   },
-  { id: "soft-mask", mask: true, imageEntries: "/SMask 6 0 R", issue: "soft mask ignored" },
+  { id: "soft-mask", mask: true, issue: "soft mask ignored" },
   { id: "vector-before-image", content: "1 0 1 rg 0 0 200 160 re f q 200 0 0 160 0 0 cm /Im Do Q" },
   {
     id: "vector-after-image",
@@ -97,13 +97,16 @@ export function syntheticImagePdf(fixture: ImageFixture): Buffer {
       data,
       Buffer.from("\nendstream"),
     ]);
+  // Optional objects follow the image (object 5), with decode parameters first.
+  const maskEntry = fixture.mask ? `/SMask ${fixture.decodeParameters ? 7 : 6} 0 R` : "";
+  const entries = [fixture.imageEntries, maskEntry].filter(Boolean).join(" ");
   const objects: (string | Buffer)[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] ${fixture.pageEntries ?? ""} /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>`,
     stream("", Buffer.from(fixture.content ?? "q 200 0 0 160 0 0 cm /Im Do Q")),
     stream(
-      `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent ${fixture.bits ?? 8} /ColorSpace ${fixture.colorSpace ?? "/DeviceRGB"} /Filter /FlateDecode ${fixture.imageEntries ?? ""}`,
+      `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent ${fixture.bits ?? 8} /ColorSpace ${fixture.colorSpace ?? "/DeviceRGB"} /Filter /FlateDecode ${entries}`,
       fixture.compressedBytes ?? deflateSync(pixels),
     ),
   ];

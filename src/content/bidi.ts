@@ -54,22 +54,21 @@ export function reorderBidiLines(spans: TextSpan[]): TextSpan[] {
 // Reversing a visual Hebrew line also reversed its embedded left-to-right words.
 // Restore whole spans so links, font information and source coordinates travel with them.
 function restoreLtrRuns(spans: TextSpan[]): void {
-  let start = -1;
-  let last = -1;
+  let start = 0;
+  let hasWord = false;
   for (let i = 0; i <= spans.length; i++) {
     const span = spans[i];
     if (span && ![...span.text].some(isRtlCharacter)) {
-      if (/[\p{L}\p{N}]/u.test(span.text)) {
-        if (start < 0) start = i;
-        last = i;
-      }
+      hasWord ||= /[\p{L}\p{N}]/u.test(span.text);
       continue;
     }
-    if (last > start) {
-      const run = spans.slice(start, last + 1).reverse();
+    // Keep punctuation with its word, leaving purely neutral separators untouched.
+    if (hasWord && i - start > 1) {
+      const run = spans.slice(start, i).reverse();
       for (const [offset, part] of run.entries()) spans[start + offset] = part;
     }
-    start = last = -1;
+    start = i + 1;
+    hasWord = false;
   }
 }
 

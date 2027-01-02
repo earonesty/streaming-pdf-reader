@@ -175,18 +175,19 @@ describe("structured extraction quality gate", () => {
         [150, 120].flatMap((y) => [
           span("Hello", 20, y, 30),
           span("world", 55, y, 30),
+          span("!", 85, y, 4),
           span("םלוע", 125, y, 28),
           span("םולש", 160, y, 28),
           span("םכל", 195, y, 21),
         ]),
       ),
     };
-    const line = "לכם שלום עולם Hello world";
+    const line = "לכם שלום עולם Hello world!";
     expect(structurePage(page).lines.map((item) => item.text)).toEqual([line, line]);
     await expect(extractText(page)).resolves.toBe([line, line].join("\n"));
     expect(structuredTableRows(page)).toEqual([
-      ["Hello world", "עולם", "שלום", "לכם"],
-      ["Hello world", "עולם", "שלום", "לכם"],
+      ["Hello world!", "עולם", "שלום", "לכם"],
+      ["Hello world!", "עולם", "שלום", "לכם"],
     ]);
   });
 

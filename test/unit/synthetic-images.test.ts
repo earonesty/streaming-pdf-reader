@@ -77,6 +77,16 @@ describe("synthetic raster image extraction", () => {
     }
   });
 
+  it("keeps the soft mask distinct from indirect scan parameters", () => {
+    const pdf = syntheticImagePdf({
+      id: "masked-predictor",
+      mask: true,
+      decodeParameters: "<< /Predictor 1 >>",
+      imageEntries: "/DecodeParms 6 0 R",
+    });
+    expect(Buffer.from(pdf).includes("/SMask 7 0 R")).toBe(true);
+  });
+
   it.each(["/DecodeParms 6 0 R", "/DecodeParms [6 0 R]"])(
     "resolves grayscale parameters for %s alongside selectable text",
     async (imageEntries) => {
