@@ -40,6 +40,12 @@ blocks, and grouped content. It uses the same bounded lookahead, table merging,
 repeated-furniture suppression, image options, and semantic statistics as
 semantic HTML.
 
+For scanned pages, use the reader's [plain text and OCR examples](../../README.md#plain-text-and-ocr)
+to extract a text transcript alongside HTML or Markdown. Start with Guten OCR
+for multi-line scans, Transformers.js with TrOCR for a cropped printed line,
+or native system OCR on macOS and Windows. The `ocr` callback returns plain text.
+The HTML and Markdown writers use the original page spans for layout and formatting.
+
 The default `visual` profile preserves page dimensions and text coordinates for
 display presentation. The `semantic` profile uses inferred reading order,
 lines, nesting, and tables to produce reflowable HTML. The visual model comes
