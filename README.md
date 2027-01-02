@@ -99,6 +99,91 @@ const pdf = await openPdf(await httpSource("https://example.com/large.pdf"));
 const firstPage = await pdf.getPage(0);
 ```
 
+### Plain text and OCR
+
+```ts
+import { extractText } from "@boxpdf/reader/structure";
+
+const text = await extractText(firstPage);
+```
+
+`extractText()` reconstructs spacing and line breaks in reading order,
+including on rotated pages. Both `structurePage` and `extractText` retain the
+logical order of right-to-left spans on the same baseline. Raw `page.spans`
+use native PDF coordinates.
+`page.rotate` records the page's clockwise display rotation separately.
+
+On a scanned page, pass an async `ocr(image, page)` callback. The reader calls
+it once per image in drawing order, waits for each result, then joins nonempty
+strings with newlines. A page with any nonblank selectable text skips OCR,
+even if only the header has text. An image-only page returns `""` by default.
+
+The reader skips a grayscale image if expanding it to RGB would exceed
+`maxDecodedStreamBytes`. Other page content, including selectable text,
+remains available.
+
+#### Choosing a recognizer
+
+- **Start with [Guten OCR](https://github.com/gutenye/ocr)** for scans with
+  multiple lines, angled labels or noisy backgrounds. Its PaddleOCR detector
+  locates text regions before reading them. The Node package includes models
+  via `@gutenye/ocr-models`. For browsers, use `@gutenye/ocr-browser` with
+  browser image APIs in place of Sharp.
+- **Use [Transformers.js](https://huggingface.co/docs/transformers.js/)** when
+  you have a model for a particular kind of text. The example uses
+  [TrOCR for printed lines](https://huggingface.co/microsoft/trocr-small-printed).
+  Crop each line first if the scan contains several lines. The first run
+  downloads the model and caches it for reuse.
+- **Use [system OCR](https://www.npmjs.com/package/@napi-rs/system-ocr)** in a local
+  Node script or Electron main process on macOS or Windows. `@napi-rs/system-ocr`
+  calls the operating system's recognizer, so you can skip bundling a separate
+  OCR model. Check that the host has the languages you need.
+
+If you already use Tesseract.js, compare results on a few of your own scans.
+Check names and numbers as well as the order of lines across columns.
+
+For an upright scan in Node, install `@gutenye/ocr-node` and `sharp`. Reuse
+one recognizer across pages. Sharp decodes JPEG bytes and converts raw RGB
+pixels (including expanded 8-bit grayscale scans) to the RGBA input Guten expects.
+
+```js
+import { extractText } from "@boxpdf/reader/structure";
+import Ocr from "@gutenye/ocr-node";
+import sharp from "sharp";
+
+const model = await Ocr.create();
+const text = await extractText(firstPage, {
+  async ocr({ data, format, width, height }) {
+    const image = format === "jpeg"
+      ? sharp(data)
+      : sharp(data, { raw: { width, height, channels: 3 } });
+    const rgba = await image.toColourspace("srgb").ensureAlpha().raw().toBuffer();
+    const { texts } = await model.detect({ data: rgba, width, height });
+    return texts.map((line) => line.text).join("\n");
+  },
+});
+```
+
+The [runnable Node example](examples/ocr.mjs) loads the selected engine on
+the first image that needs OCR. It accounts for the PDF image placement
+(`image.transform`) and display rotation (`page.rotate`). For scans split
+into tiles or columns, render the page or assemble the regions in reading
+order before recognition. Image drawing order can differ from reading order.
+
+From a built checkout (`pnpm install`, then `pnpm build`), choose one pair
+of commands. These packages are optional development dependencies for the example.
+
+```sh
+pnpm add -Dw sharp @gutenye/ocr-node@1.4.9
+node examples/ocr.mjs guten scan.pdf
+
+pnpm add -Dw sharp @huggingface/transformers@3
+node examples/ocr.mjs trocr printed-line.pdf
+
+pnpm add -Dw sharp @napi-rs/system-ocr
+node examples/ocr.mjs native scan.pdf
+```
+
 ### Browser requests to another origin
 
 Configure the PDF host to allow your app's origin. For ranged reads, a request for
@@ -150,7 +235,7 @@ The v1 parser supports:
 
 Encrypted PDFs, damaged-file repair, inline images in content streams, uncommon
 stream filters, Type1C/CFF width recovery, named CMap collections without a
-`ToUnicode` map or usable embedded TrueType cmap, OCR, and rendering are outside
+`ToUnicode` map or usable embedded TrueType cmap, built-in OCR, and rendering are outside
 the v1 support surface. Unsupported filters and configured resource limits fail
 with explicit errors.
 

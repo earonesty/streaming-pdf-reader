@@ -38,8 +38,9 @@ correctly. To make all eight gaps fail as desired-behavior tests:
 SYNTHETIC_IMAGE_ORACLE=1 SYNTHETIC_IMAGE_STRICT=1 pnpm exec vitest run test/oracle/synthetic-images.test.ts
 ```
 
-Known gaps: 8-bit grayscale, 1-bit grayscale, CMYK, and indexed images disappear;
-Decode inversion and soft masks are ignored; low-resolution images are smoothed;
+Known gaps: 1-bit grayscale, CMYK, and indexed images disappear;
+Decode inversion and soft masks are ignored; low-resolution RGB and 8-bit
+grayscale images are smoothed;
 and a vector fill painted after an image is incorrectly placed behind it.
 Promote a fixed case by removing its `issue` annotation. Setup, extraction,
 decoding, and page-dimension failures always fail the oracle in either mode.

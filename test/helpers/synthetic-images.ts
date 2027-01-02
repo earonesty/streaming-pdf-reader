@@ -9,6 +9,8 @@ export interface ImageFixture {
   colorSpace?: string;
   pixels?: Uint8Array;
   imageEntries?: string;
+  decodeParameters?: string;
+  compressedBytes?: Uint8Array;
   pageEntries?: string;
   content?: string;
   mask?: boolean;
@@ -38,7 +40,7 @@ export const imageFixtures: ImageFixture[] = [
     id: "gray-8bit",
     colorSpace: "/DeviceGray",
     pixels: Uint8Array.of(0, 80, 160, 240),
-    issue: "grayscale image omitted",
+    issue: "browser smooths image despite default PDF Interpolate false",
   },
   {
     id: "gray-1bit",
@@ -64,7 +66,7 @@ export const imageFixtures: ImageFixture[] = [
     imageEntries: "/Decode [1 0 1 0 1 0]",
     issue: "image Decode array ignored",
   },
-  { id: "soft-mask", mask: true, imageEntries: "/SMask 6 0 R", issue: "soft mask ignored" },
+  { id: "soft-mask", mask: true, issue: "soft mask ignored" },
   { id: "vector-before-image", content: "1 0 1 rg 0 0 200 160 re f q 200 0 0 160 0 0 cm /Im Do Q" },
   {
     id: "vector-after-image",
@@ -78,7 +80,7 @@ export function syntheticImagePdf(fixture: ImageFixture): Buffer {
   const width = fixture.width ?? (fixture.pixels ? 2 : 400);
   const height = fixture.height ?? (fixture.pixels ? 2 : 320);
   let pixels = fixture.pixels ?? quadrants;
-  if (width !== 2 || height !== 2) {
+  if (!fixture.pixels && (width !== 2 || height !== 2)) {
     pixels = new Uint8Array(width * height * 3);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -95,16 +97,20 @@ export function syntheticImagePdf(fixture: ImageFixture): Buffer {
       data,
       Buffer.from("\nendstream"),
     ]);
+  // Optional objects follow the image (object 5), with decode parameters first.
+  const maskEntry = fixture.mask ? `/SMask ${fixture.decodeParameters ? 7 : 6} 0 R` : "";
+  const entries = [fixture.imageEntries, maskEntry].filter(Boolean).join(" ");
   const objects: (string | Buffer)[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] ${fixture.pageEntries ?? ""} /Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>`,
     stream("", Buffer.from(fixture.content ?? "q 200 0 0 160 0 0 cm /Im Do Q")),
     stream(
-      `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent ${fixture.bits ?? 8} /ColorSpace ${fixture.colorSpace ?? "/DeviceRGB"} /Filter /FlateDecode ${fixture.imageEntries ?? ""}`,
-      deflateSync(pixels),
+      `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent ${fixture.bits ?? 8} /ColorSpace ${fixture.colorSpace ?? "/DeviceRGB"} /Filter /FlateDecode ${entries}`,
+      fixture.compressedBytes ?? deflateSync(pixels),
     ),
   ];
+  if (fixture.decodeParameters) objects.push(fixture.decodeParameters);
   if (fixture.mask)
     objects.push(
       stream(

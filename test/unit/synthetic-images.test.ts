@@ -58,7 +58,96 @@ describe("synthetic raster image extraction", () => {
     }
   });
 
-  for (const id of ["gray-8bit", "gray-1bit", "cmyk", "indexed"]) {
+  it("honors inverted grayscale samples", async () => {
+    const pdf = syntheticImagePdf({
+      id: "inverted-gray",
+      content: "/Im Do",
+      colorSpace: "/DeviceGray",
+      pixels: Uint8Array.of(0, 80, 160, 240),
+      imageEntries: "/Decode [1 0]",
+    });
+    const reader = await openPdf(memorySource(pdf));
+    try {
+      const image = (await reader.getPage(0)).images?.[0];
+      expect(image?.data).toEqual(
+        Uint8Array.of(255, 255, 255, 175, 175, 175, 95, 95, 95, 15, 15, 15),
+      );
+    } finally {
+      reader.close();
+    }
+  });
+
+  it("keeps the soft mask distinct from indirect scan parameters", () => {
+    const pdf = syntheticImagePdf({
+      id: "masked-predictor",
+      mask: true,
+      decodeParameters: "<< /Predictor 1 >>",
+      imageEntries: "/DecodeParms 6 0 R",
+    });
+    expect(Buffer.from(pdf).includes("/SMask 7 0 R")).toBe(true);
+  });
+
+  it.each(["/DecodeParms 6 0 R", "/DecodeParms [6 0 R]"])(
+    "resolves grayscale parameters for %s alongside selectable text",
+    async (imageEntries) => {
+      const pdf = syntheticImagePdf({
+        id: "indirect-gray",
+        colorSpace: "/DeviceGray",
+        pixels: Uint8Array.of(10, 20, 30, 40),
+        content: "/Im Do BT (Label) Tj ET",
+        imageEntries,
+        decodeParameters: "<< /Predictor 2 /Columns 2 /Colors 1 /BitsPerComponent 8 >>",
+      });
+      const reader = await openPdf(memorySource(pdf));
+      try {
+        const page = await reader.getPage(0);
+        expect(page.spans[0]?.text).toBe("Label");
+        expect(page.images?.[0]?.data).toEqual(
+          Uint8Array.of(10, 10, 10, 30, 30, 30, 30, 30, 30, 70, 70, 70),
+        );
+      } finally {
+        reader.close();
+      }
+    },
+  );
+
+  it("skips a broken grayscale stream but retains its page text", async () => {
+    const pdf = syntheticImagePdf({
+      id: "broken-gray",
+      colorSpace: "/DeviceGray",
+      compressedBytes: Uint8Array.of(1, 2, 3),
+      content: "/Im Do BT (Label) Tj ET",
+    });
+    const reader = await openPdf(memorySource(pdf));
+    try {
+      const page = await reader.getPage(0);
+      expect(page.spans[0]?.text).toBe("Label");
+      expect(page.images ?? []).toHaveLength(0);
+    } finally {
+      reader.close();
+    }
+  });
+
+  it("keeps selectable text when an 8-bit scan would exceed the RGB budget", async () => {
+    const pdf = syntheticImagePdf({
+      id: "bounded-gray",
+      width: 8,
+      height: 8,
+      colorSpace: "/DeviceGray",
+      pixels: new Uint8Array(64),
+      content: "/Im Do BT (Label) Tj ET",
+    });
+    const reader = await openPdf(memorySource(pdf), { maxDecodedStreamBytes: 100 });
+    try {
+      const page = await reader.getPage(0);
+      expect(page.images ?? []).toHaveLength(0);
+      expect(page.spans.map((part) => part.text)).toEqual(["Label"]);
+    } finally {
+      reader.close();
+    }
+  });
+
+  for (const id of ["gray-1bit", "cmyk", "indexed"]) {
     it.fails(`known gap: ${id} should yield an image`, async () => {
       const fixture = imageFixtures.find((fixture) => fixture.id === id);
       if (!fixture) throw new Error(`Missing fixture ${id}`);

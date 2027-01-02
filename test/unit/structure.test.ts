@@ -1,8 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type ExtractedPage, openPdf, type TextSpan } from "../../src/index.js";
+import { reorderBidiLines } from "../../src/content/bidi.js";
+import { type ExtractedPage, memorySource, openPdf, type TextSpan } from "../../src/index.js";
 import { fileSource } from "../../src/node.js";
-import { structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
+import { extractText, structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
+import { imageFixtures, syntheticImagePdf } from "../helpers/synthetic-images.js";
 
 describe("structured extraction quality gate", () => {
   it("reconstructs aligned rows and formats tabular data deterministically", () => {
@@ -46,6 +48,233 @@ describe("structured extraction quality gate", () => {
     expect(structurePage(page, { minimumTableRows: 99 }).lines.map((line) => line.text)).toEqual(
       columnMajorText(),
     );
+  });
+
+  it("extracts plain text in column reading order and prefers selectable text", async () => {
+    const page = columnPage(true);
+    const ocr = async () => {
+      throw new Error("OCR should only run on pages without selectable text");
+    };
+    const scan = await openPdf(
+      memorySource(syntheticImagePdf({ id: "scan", width: 2, height: 2 })),
+    );
+    try {
+      page.images = (await scan.getPage(0)).images;
+      expect(page.images).toHaveLength(1);
+      await expect(extractText(page, { ocr, minimumTableRows: 99 })).resolves.toBe(
+        columnMajorText().join("\n"),
+      );
+    } finally {
+      scan.close();
+    }
+  });
+
+  it("keeps RTL spans in logical order on each baseline", async () => {
+    const rtl = (text: string, x: number, y: number) => ({
+      ...span(text, x, y, 20),
+      direction: "rtl" as const,
+    });
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      spans: [rtl("שלום", 90, 120), rtl("עולם", 60, 120), rtl("אב", 40, 120), rtl("סוף", 80, 100)],
+    };
+    expect(structurePage(page).lines.map((line) => line.text)).toEqual(["שלום עולםאב", "סוף"]);
+    await expect(extractText(page)).resolves.toBe("שלום עולםאב\nסוף");
+  });
+
+  it("measures contiguous Hebrew chunks before bidi anchoring", async () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      spans: reorderBidiLines(
+        Array.from("דגבא", (text, i) => span(text, 20 + i * 7.22, 100, 7.22)),
+      ),
+    };
+    await expect(extractText(page)).resolves.toBe("אבגד");
+    expect(page.spans[0]?.bounds.x).toBe(20);
+  });
+
+  it("keeps a single Hebrew chunk at its original position for layout", () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      spans: reorderBidiLines([span("בא דג", 20, 100, 40, 10)]),
+    };
+    expect(page.spans[0]?.bounds.x).toBeCloseTo(20.35);
+    expect(structurePage(page).lines[0]?.bounds.x).toBe(20);
+  });
+
+  it.each([
+    ["א ב ג ד", "א ב ג ד", "ד ג ב א"],
+    ["با تث جح خد", "اب ثت حج دخ", "اب ثت حج دخ"],
+  ])(
+    "orders table cells by position after bidi reordering for %s",
+    async (visual, geometric, logical) => {
+      const page: ExtractedPage = {
+        number: 1,
+        width: 400,
+        height: 200,
+        rotate: 0,
+        spans: reorderBidiLines(
+          [150, 130, 110].flatMap((y) =>
+            visual.split(" ").map((text, i) => span(text, 20 + 100 * i, y, 20, 10)),
+          ),
+        ),
+      };
+      const { tables } = structurePage(page);
+      expect(tables).toHaveLength(1);
+      const table = tables[0];
+      if (!table) throw new Error("missing RTL table");
+      expect(table.columns).toEqual([20, 120, 220, 320]);
+      expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => geometric.split(" ")));
+      await expect(extractText(page)).resolves.toBe([logical, logical, logical].join("\n"));
+    },
+  );
+
+  it("keeps Hebrew fragments in logical order and spaces words inside ruled cells", () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      paths: [170, 140, 110].map((y) => ({ d: `M10 ${y}L190 ${y}`, stroke: "#000000" })),
+      spans: reorderBidiLines(
+        [150, 120].flatMap((y) => [
+          span("ב", 20, y, 7),
+          span("א", 27, y, 7),
+          span("ד", 120, y, 7),
+          span("ג", 132, y, 7),
+        ]),
+      ),
+    };
+    const table = structurePage(page).tables[0];
+    if (!table) throw new Error("missing ruled table");
+    expect(table.reasons).toContain("horizontal-row-rules");
+    expect(tableToRows(table)).toEqual([
+      ["אב", "ג ד"],
+      ["אב", "ג ד"],
+    ]);
+    expect(table.cells[0]?.spans.map((part) => part.text)).toEqual(["א", "ב"]);
+  });
+
+  it("keeps English chunks in order within Hebrew lines and ruled cells", async () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 250,
+      height: 200,
+      rotate: 0,
+      paths: [170, 140, 110].map((y) => ({ d: `M10 ${y}L240 ${y}`, stroke: "#000000" })),
+      spans: reorderBidiLines(
+        [150, 120].flatMap((y) => [
+          span("Hello", 20, y, 30),
+          span("world", 55, y, 30),
+          span("!", 85, y, 4),
+          span("םלוע", 125, y, 28),
+          span("םולש", 160, y, 28),
+          span("םכל", 195, y, 21),
+        ]),
+      ),
+    };
+    const line = "לכם שלום עולם Hello world!";
+    expect(structurePage(page).lines.map((item) => item.text)).toEqual([line, line]);
+    await expect(extractText(page)).resolves.toBe([line, line].join("\n"));
+    expect(structuredTableRows(page)).toEqual([
+      ["Hello world!", "עולם", "שלום", "לכם"],
+      ["Hello world!", "עולם", "שלום", "לכם"],
+    ]);
+  });
+
+  it("separates adjacent RTL cells in a mixed-direction table", () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 400,
+      height: 200,
+      rotate: 0,
+      spans: [150, 130, 110].flatMap((y) => [
+        span("ID", 20, y, 20),
+        { ...span("אב", 120, y, 20), direction: "rtl" as const },
+        { ...span("גד", 220, y, 20), direction: "rtl" as const },
+      ]),
+    };
+    expect(structuredTableRows(page)).toEqual(Array.from({ length: 3 }, () => ["ID", "אב", "גד"]));
+  });
+
+  it("passes grayscale scans to OCR as RGB pixels", async () => {
+    const fixture = imageFixtures.find((item) => item.id === "gray-8bit");
+    if (!fixture) throw new Error("missing grayscale fixture");
+    const scan = await openPdf(memorySource(syntheticImagePdf(fixture)));
+    try {
+      const page = await scan.getPage(0);
+      await expect(
+        extractText(page, {
+          async ocr(image) {
+            expect(image.format).toBe("rgb");
+            expect(image.data).toEqual(
+              Uint8Array.of(0, 0, 0, 80, 80, 80, 160, 160, 160, 240, 240, 240),
+            );
+            return "scan";
+          },
+        }),
+      ).resolves.toBe("scan");
+    } finally {
+      scan.close();
+    }
+  });
+
+  it("passes rendered image placement and page rotation to OCR in drawing order", async () => {
+    const scan = await openPdf(
+      memorySource(
+        syntheticImagePdf({
+          id: "rotated-scan",
+          width: 2,
+          height: 2,
+          pageEntries: "/Rotate 180",
+          content: "q 200 0 0 80 0 80 cm /Im Do Q q 200 0 0 80 0 0 cm /Im Do Q",
+        }),
+      ),
+    );
+    try {
+      const page = await scan.getPage(0);
+      expect(page.spans).toEqual([]);
+      await expect(extractText(page)).resolves.toBe("");
+      const placements: number[] = [];
+      let releaseFirst!: () => void;
+      const firstScan = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const result = extractText(page, {
+        async ocr(image, metadata) {
+          expect(metadata.rotate).toBe(180);
+          expect(image.data).toHaveLength(12);
+          const y = image.transform[5];
+          placements.push(y);
+          if (y === 80) await firstScan;
+          return y === 80 ? "  Lease agreement\nTerm: one year  " : "  ";
+        },
+      });
+      await Promise.resolve();
+      expect(placements).toEqual([80]);
+      releaseFirst();
+      await expect(result).resolves.toBe("Lease agreement\nTerm: one year");
+      expect(placements).toEqual([80, 0]);
+      const error = new Error("recognizer failed");
+      await expect(
+        extractText(page, {
+          async ocr() {
+            throw error;
+          },
+        }),
+      ).rejects.toBe(error);
+    } finally {
+      scan.close();
+    }
   });
 
   it("keeps inferred table rows intact inside a reading-column band", () => {
@@ -203,11 +432,16 @@ describe("structured extraction quality gate", () => {
       second: { x: 80, y: 55, transform: [0, -1, 1, 0] as TextSpan["transform"] },
     },
     {
+      rotate: 180 as const,
+      first: { x: 80, y: 120, transform: [-1, 0, 0, -1] as TextSpan["transform"] },
+      second: { x: 45, y: 120, transform: [-1, 0, 0, -1] as TextSpan["transform"] },
+    },
+    {
       rotate: 270 as const,
       first: { x: 20, y: 180, transform: [0, 1, -1, 0] as TextSpan["transform"] },
       second: { x: 20, y: 145, transform: [0, 1, -1, 0] as TextSpan["transform"] },
     },
-  ])("normalizes $rotate-degree page geometry before grouping rows", (fixture) => {
+  ])("normalizes $rotate-degree page geometry before grouping rows", async (fixture) => {
     const page: ExtractedPage = {
       number: 1,
       width: 100,
@@ -226,6 +460,7 @@ describe("structured extraction quality gate", () => {
     };
 
     expect(structurePage(page).lines.map((line) => line.text)).toEqual(["Hello world"]);
+    await expect(extractText(page)).resolves.toBe("Hello world");
   });
 
   it("keeps hyphen continuations and styled word fragments joined", () => {

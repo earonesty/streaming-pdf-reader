@@ -1,9 +1,10 @@
-import type { ExtractedPage, Rect, TextSpan } from "../types.js";
+import type { ExtractedPage, RasterImage, Rect, TextSpan } from "../types.js";
 import { isProseColumnTable, orderReadingColumns } from "./columns.js";
 import { semanticGeometryPage } from "./geometry.js";
 import { inferRuledTables } from "./ruled-tables.js";
 import { inferSemanticBlocks, type SemanticBlock } from "./semantic.js";
 import { attachTablePanels } from "./table-panels.js";
+import { horizontalGap } from "./text-join.js";
 
 export type { SemanticBlock } from "./semantic.js";
 
@@ -52,7 +53,39 @@ export interface StructureOptions {
   minimumTableColumns?: number;
 }
 
+export interface ExtractTextOptions extends StructureOptions {
+  /** Recognize images sequentially when the page has no selectable text. */
+  ocr?: (
+    image: RasterImage,
+    page: Pick<ExtractedPage, "number" | "width" | "height" | "rotate">,
+  ) => Promise<string>;
+}
+
+/** Extract plain text in reading order, with optional OCR for image-only pages. */
+export async function extractText(
+  page: ExtractedPage,
+  { ocr, ...options }: ExtractTextOptions = {},
+): Promise<string> {
+  if (page.spans.some((span) => span.text.trim())) {
+    const { lines } = inferPageLayout(page, options);
+    return lines.map((line) => line.text).join("\n");
+  }
+  if (!ocr || !page.images?.length) return "";
+
+  const text: string[] = [];
+  for (const image of page.images) {
+    const recognized = (await ocr(image, page)).trim();
+    if (recognized) text.push(recognized);
+  }
+  return text.join("\n");
+}
+
 export function structurePage(page: ExtractedPage, options: StructureOptions = {}): StructuredPage {
+  const { lines, tables } = inferPageLayout(page, options);
+  return { page: page.number, lines, tables, blocks: inferSemanticBlocks(lines, tables) };
+}
+
+function inferPageLayout(page: ExtractedPage, options: StructureOptions) {
   const semanticPage = semanticGeometryPage(page);
   const lineTolerance = options.lineTolerance ?? 2;
   const groupedLines = groupLines(semanticPage.spans, lineTolerance);
@@ -88,12 +121,7 @@ export function structurePage(page: ExtractedPage, options: StructureOptions = {
     lineFromSpans,
     remainingProse.length > 0,
   );
-  return {
-    page: semanticPage.number,
-    lines,
-    tables,
-    blocks: inferSemanticBlocks(lines, tables),
-  };
+  return { lines, tables };
 }
 
 export function tableToRows(table: Table): string[][] {
@@ -155,6 +183,7 @@ function groupHorizontalLines(spans: TextSpan[], tolerance: number): TextLine[] 
     const sameBaseline = Math.abs((row?.[0]?.bounds.y ?? Number.NaN) - span.bounds.y) <= tolerance;
     const continuesForward =
       !previous ||
+      (previous.direction === "rtl" && span.direction === "rtl") ||
       span.bounds.x >= previous.bounds.x - Math.max(tolerance, previous.fontSize * 0.25);
     if (row && sameBaseline && continuesForward) row.push(span);
     else rows.push([span]);
@@ -215,7 +244,10 @@ function groupRowsByBaseline(rows: TextSpan[][], tolerance: number): number[][] 
 
 function textLines(rows: TextSpan[][], reasons = ["shared-baseline"]): TextLine[] {
   return rows.map((row) => {
-    row.sort((left, right) => left.bounds.x - right.bounds.x);
+    // The bidi pass already put RTL runs in logical reading order.
+    if (!row.every((span) => span.direction === "rtl")) {
+      row.sort((left, right) => left.bounds.x - right.bounds.x);
+    }
     return {
       type: "line",
       bounds: union(row.map((span) => span.bounds)),
@@ -444,11 +476,16 @@ function splitCells(line: TextLine): Array<{ bounds: Rect; spans: TextSpan[] }> 
   for (const span of line.spans) {
     const current = cells.at(-1);
     const previous = current?.at(-1);
-    const gap = previous ? span.bounds.x - previous.bounds.x - previous.bounds.width : 0;
+    const gap = previous ? horizontalGap(previous, span) : 0;
     if (current && previous && gap <= Math.max(18, span.fontSize * 2)) current.push(span);
     else cells.push([span]);
   }
-  return cells.map((spans) => ({ bounds: union(spans.map((span) => span.bounds)), spans }));
+  // Column indices follow page geometry. Keep each cell's spans in reading order.
+  const result = cells.map((spans) => ({ bounds: union(spans.map((span) => span.bounds)), spans }));
+  if (line.spans.every((span) => span.direction === "rtl")) {
+    result.sort((left, right) => left.bounds.x - right.bounds.x);
+  }
+  return result;
 }
 
 function compatibleRows(
@@ -502,7 +539,7 @@ function joinSpans(spans: TextSpan[]): string {
 function shouldInsertSpace(previous: TextSpan, current: TextSpan): boolean {
   if (/\s$/u.test(previous.text) || /^\s/u.test(current.text)) return false;
   if (current.hasLeadingSpace) return true;
-  const gap = current.bounds.x - (previous.bounds.x + previous.bounds.width);
+  const gap = horizontalGap(previous, current);
   if (/^[.!?]$/u.test(previous.text) && /^\p{Lu}/u.test(current.text)) {
     return gap > current.fontSize * 0.18;
   }

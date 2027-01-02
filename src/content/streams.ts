@@ -1,11 +1,11 @@
 import type { PdfObjectReader } from "../syntax/document.js";
 import { isStream, type PdfValue } from "../syntax/values.js";
 
-export async function contentStreams(
+export async function pageContent(
   reader: PdfObjectReader,
   value: PdfValue | undefined,
-): Promise<Uint8Array[]> {
-  if (value === undefined) return [];
+): Promise<Uint8Array | undefined> {
+  if (value === undefined) return undefined;
   const contents = await reader.resolve(value);
   const values = Array.isArray(contents) ? contents : [contents];
   const output: Uint8Array[] = [];
@@ -14,7 +14,7 @@ export async function contentStreams(
     if (!isStream(resolved)) throw new Error("page /Contents entry is not a stream");
     output.push(await reader.decodeStream(resolved));
   }
-  if (output.length <= 1) return output;
+  if (output.length <= 1) return output[0];
   const length = output.reduce((total, bytes) => total + bytes.length + 1, 0);
   if (length > reader.limits.maxDecodedStreamBytes) {
     throw new Error("combined page content exceeds configured decoded stream byte limit");
@@ -27,5 +27,5 @@ export async function contentStreams(
     combined[offset] = 0x0a;
     offset += 1;
   }
-  return [combined];
+  return combined;
 }

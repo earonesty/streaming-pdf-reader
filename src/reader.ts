@@ -54,8 +54,8 @@ export class StreamingPdfReader {
       const [x1, y1, x2, y2] = page.mediaBox;
       const fonts: EmbeddedFont[] = [];
       const visualSpans: ExtractedPage["spans"] = [];
-      const spans = await extractPageText(this.#objects, page, fonts, visualSpans);
-      const { fills, paths, images } = await extractPageGraphics(this.#objects, page);
+      const { spans, content } = await extractPageText(this.#objects, page, fonts, visualSpans);
+      const { fills, paths, images } = await extractPageGraphics(this.#objects, page, content);
       for (const span of spans) span.source.page = index + 1;
       for (const span of visualSpans) span.source.page = index + 1;
       return {
