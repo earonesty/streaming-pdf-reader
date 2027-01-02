@@ -34,6 +34,7 @@ export function reorderBidiLines(spans: TextSpan[]): TextSpan[] {
         start = end;
         continue;
       }
+      if (!preserveChunkOrder) restoreLtrRuns(reordered);
       const first = reordered[0] as TextSpan;
       const wordInset =
         /\s/u.test(text) && /[\u0590-\u05FF]/u.test(text) ? first.fontSize * 0.035 : 0;
@@ -48,6 +49,28 @@ export function reorderBidiLines(spans: TextSpan[]): TextSpan[] {
     start = end;
   }
   return output;
+}
+
+// Reversing a visual Hebrew line also reversed its embedded left-to-right words.
+// Restore whole spans so links, font information and source coordinates travel with them.
+function restoreLtrRuns(spans: TextSpan[]): void {
+  let start = -1;
+  let last = -1;
+  for (let i = 0; i <= spans.length; i++) {
+    const span = spans[i];
+    if (span && ![...span.text].some(isRtlCharacter)) {
+      if (/[\p{L}\p{N}]/u.test(span.text)) {
+        if (start < 0) start = i;
+        last = i;
+      }
+      continue;
+    }
+    if (last > start) {
+      const run = spans.slice(start, last + 1).reverse();
+      for (const [offset, part] of run.entries()) spans[start + offset] = part;
+    }
+    start = last = -1;
+  }
 }
 
 export function reorderMixedRtlCitation(text: string): string | undefined {

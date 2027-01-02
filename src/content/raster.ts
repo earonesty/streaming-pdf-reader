@@ -1,5 +1,5 @@
 import type { PdfObjectReader } from "../syntax/document.js";
-import { isName, type PdfValue } from "../syntax/values.js";
+import { isName, type PdfStream, type PdfValue } from "../syntax/values.js";
 import type { RasterImage } from "../types.js";
 
 export async function rasterPixels(
@@ -19,8 +19,8 @@ export async function rasterPixels(
   const rgbSize = width * height * 3;
   // Skip only this scan if RGB expansion would exceed the stream budget.
   if (gray && rgbSize > reader.limits.maxDecodedStreamBytes) return undefined;
-  const samples = await reader.decodeStream(stream);
-  if (samples.length !== (gray ? width * height : rgbSize)) return undefined;
+  const samples = gray ? await graySamples(reader, stream) : await reader.decodeStream(stream);
+  if (samples?.length !== (gray ? width * height : rgbSize)) return undefined;
   let data = samples;
   if (gray) {
     const decode = stream.dict.get("Decode");
@@ -35,6 +35,29 @@ export async function rasterPixels(
     }
   }
   return { format: "rgb", data };
+}
+
+async function graySamples(
+  reader: PdfObjectReader,
+  stream: PdfStream,
+): Promise<Uint8Array | undefined> {
+  // Grayscale scans are optional. A malformed image must not hide selectable page text.
+  try {
+    const raw = stream.dict.get("DecodeParms") ?? stream.dict.get("DP");
+    if (raw === undefined) return await reader.decodeStream(stream);
+    const parameters = await reader.resolve(raw);
+    const dict = new Map(stream.dict);
+    if (Array.isArray(parameters)) {
+      const resolved: PdfValue[] = [];
+      for (const entry of parameters) resolved.push(await reader.resolve(entry));
+      dict.set("DecodeParms", resolved);
+    } else {
+      dict.set("DecodeParms", parameters);
+    }
+    return await reader.decodeStream({ ...stream, dict });
+  } catch {
+    return undefined;
+  }
 }
 
 async function jpegBytes(

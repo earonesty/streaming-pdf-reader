@@ -9,6 +9,8 @@ export interface ImageFixture {
   colorSpace?: string;
   pixels?: Uint8Array;
   imageEntries?: string;
+  decodeParameters?: string;
+  compressedBytes?: Uint8Array;
   pageEntries?: string;
   content?: string;
   mask?: boolean;
@@ -102,9 +104,10 @@ export function syntheticImagePdf(fixture: ImageFixture): Buffer {
     stream("", Buffer.from(fixture.content ?? "q 200 0 0 160 0 0 cm /Im Do Q")),
     stream(
       `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent ${fixture.bits ?? 8} /ColorSpace ${fixture.colorSpace ?? "/DeviceRGB"} /Filter /FlateDecode ${fixture.imageEntries ?? ""}`,
-      deflateSync(pixels),
+      fixture.compressedBytes ?? deflateSync(pixels),
     ),
   ];
+  if (fixture.decodeParameters) objects.push(fixture.decodeParameters);
   if (fixture.mask)
     objects.push(
       stream(

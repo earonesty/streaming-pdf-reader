@@ -164,6 +164,32 @@ describe("structured extraction quality gate", () => {
     expect(table.cells[0]?.spans.map((part) => part.text)).toEqual(["א", "ב"]);
   });
 
+  it("keeps English chunks in order within Hebrew lines and ruled cells", async () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 250,
+      height: 200,
+      rotate: 0,
+      paths: [170, 140, 110].map((y) => ({ d: `M10 ${y}L240 ${y}`, stroke: "#000000" })),
+      spans: reorderBidiLines(
+        [150, 120].flatMap((y) => [
+          span("Hello", 20, y, 30),
+          span("world", 55, y, 30),
+          span("םלוע", 125, y, 28),
+          span("םולש", 160, y, 28),
+          span("םכל", 195, y, 21),
+        ]),
+      ),
+    };
+    const line = "לכם שלום עולם Hello world";
+    expect(structurePage(page).lines.map((item) => item.text)).toEqual([line, line]);
+    await expect(extractText(page)).resolves.toBe([line, line].join("\n"));
+    expect(structuredTableRows(page)).toEqual([
+      ["Hello world", "עולם", "שלום", "לכם"],
+      ["Hello world", "עולם", "שלום", "לכם"],
+    ]);
+  });
+
   it("separates adjacent RTL cells in a mixed-direction table", () => {
     const page: ExtractedPage = {
       number: 1,

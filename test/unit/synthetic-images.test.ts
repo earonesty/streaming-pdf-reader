@@ -77,6 +77,47 @@ describe("synthetic raster image extraction", () => {
     }
   });
 
+  it.each(["/DecodeParms 6 0 R", "/DecodeParms [6 0 R]"])(
+    "resolves grayscale parameters for %s alongside selectable text",
+    async (imageEntries) => {
+      const pdf = syntheticImagePdf({
+        id: "indirect-gray",
+        colorSpace: "/DeviceGray",
+        pixels: Uint8Array.of(10, 20, 30, 40),
+        content: "/Im Do BT (Label) Tj ET",
+        imageEntries,
+        decodeParameters: "<< /Predictor 2 /Columns 2 /Colors 1 /BitsPerComponent 8 >>",
+      });
+      const reader = await openPdf(memorySource(pdf));
+      try {
+        const page = await reader.getPage(0);
+        expect(page.spans[0]?.text).toBe("Label");
+        expect(page.images?.[0]?.data).toEqual(
+          Uint8Array.of(10, 10, 10, 30, 30, 30, 30, 30, 30, 70, 70, 70),
+        );
+      } finally {
+        reader.close();
+      }
+    },
+  );
+
+  it("skips a broken grayscale stream but retains its page text", async () => {
+    const pdf = syntheticImagePdf({
+      id: "broken-gray",
+      colorSpace: "/DeviceGray",
+      compressedBytes: Uint8Array.of(1, 2, 3),
+      content: "/Im Do BT (Label) Tj ET",
+    });
+    const reader = await openPdf(memorySource(pdf));
+    try {
+      const page = await reader.getPage(0);
+      expect(page.spans[0]?.text).toBe("Label");
+      expect(page.images ?? []).toHaveLength(0);
+    } finally {
+      reader.close();
+    }
+  });
+
   it("keeps selectable text when an 8-bit scan would exceed the RGB budget", async () => {
     const pdf = syntheticImagePdf({
       id: "bounded-gray",
