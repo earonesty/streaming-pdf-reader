@@ -4,6 +4,7 @@ import { semanticGeometryPage } from "./geometry.js";
 import { inferRuledTables } from "./ruled-tables.js";
 import { inferSemanticBlocks, type SemanticBlock } from "./semantic.js";
 import { attachTablePanels } from "./table-panels.js";
+import { horizontalGap } from "./text-join.js";
 
 export type { SemanticBlock } from "./semantic.js";
 
@@ -533,18 +534,6 @@ function joinSpans(spans: TextSpan[]): string {
     previous = span;
   }
   return output.trim();
-}
-
-function horizontalGap(previous: TextSpan, current: TextSpan): number {
-  // Mixed lines use geometric order even within an RTL run.
-  if (
-    previous.bounds.x > current.bounds.x &&
-    previous.direction === "rtl" &&
-    current.direction === "rtl"
-  ) {
-    return previous.bounds.x - (current.bounds.x + current.bounds.width);
-  }
-  return current.bounds.x - (previous.bounds.x + previous.bounds.width);
 }
 
 function shouldInsertSpace(previous: TextSpan, current: TextSpan): boolean {

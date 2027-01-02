@@ -78,7 +78,7 @@ export function syntheticImagePdf(fixture: ImageFixture): Buffer {
   const width = fixture.width ?? (fixture.pixels ? 2 : 400);
   const height = fixture.height ?? (fixture.pixels ? 2 : 320);
   let pixels = fixture.pixels ?? quadrants;
-  if (width !== 2 || height !== 2) {
+  if (!fixture.pixels && (width !== 2 || height !== 2)) {
     pixels = new Uint8Array(width * height * 3);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {

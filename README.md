@@ -118,6 +118,10 @@ it once per image in drawing order, waits for each result, then joins nonempty
 strings with newlines. A page with any nonblank selectable text skips OCR,
 even if only the header has text. An image-only page returns `""` by default.
 
+The reader skips a grayscale image if expanding it to RGB would exceed
+`maxDecodedStreamBytes`. Other page content, including selectable text,
+remains available.
+
 #### Choosing a recognizer
 
 - **Start with [Guten OCR](https://github.com/gutenye/ocr)** for scans with

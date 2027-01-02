@@ -1,6 +1,6 @@
 import type { ExtractedPage, Rect, TextSpan, VectorFill, VectorPath } from "../types.js";
 import type { Table, TableCell, TextLine } from "./index.js";
-import { joinWrappedText } from "./text-join.js";
+import { horizontalGap, joinWrappedText } from "./text-join.js";
 
 /** Infer tables whose horizontal rules define rows even when columns have no borders. */
 export function inferRuledTables(page: ExtractedPage, lines: TextLine[]): Table[] {
@@ -254,12 +254,9 @@ function rowCells(
         (right[0]?.bounds.y ?? 0) - (left[0]?.bounds.y ?? 0) ||
         (left[0]?.bounds.x ?? 0) - (right[0]?.bounds.x ?? 0),
     );
-    const spans = parts.flatMap((part) =>
-      [...part].sort((left, right) => left.bounds.x - right.bounds.x),
-    );
-    const text = parts
-      .map((part) => joinSpans([...part].sort((left, right) => left.bounds.x - right.bounds.x)))
-      .join(" ");
+    // Grouping by column already retained each line's logical span order.
+    const spans = parts.flat();
+    const text = parts.map(joinSpans).join(" ");
     return [
       {
         row,
@@ -292,7 +289,7 @@ function joinSpans(spans: TextSpan[]): string {
   let output = "";
   let previous: TextSpan | undefined;
   for (const span of spans) {
-    const gap = previous ? span.bounds.x - previous.bounds.x - previous.bounds.width : 0;
+    const gap = previous ? horizontalGap(previous, span) : 0;
     if (
       previous &&
       !/\s$/u.test(previous.text) &&

@@ -58,7 +58,7 @@ describe("synthetic raster image extraction", () => {
     }
   });
 
-  it("honors inverted grayscale samples and bounds the expanded RGB allocation", async () => {
+  it("honors inverted grayscale samples", async () => {
     const pdf = syntheticImagePdf({
       id: "inverted-gray",
       content: "/Im Do",
@@ -67,16 +67,32 @@ describe("synthetic raster image extraction", () => {
       imageEntries: "/Decode [1 0]",
     });
     const reader = await openPdf(memorySource(pdf));
-    const bounded = await openPdf(memorySource(pdf), { maxDecodedStreamBytes: 10 });
     try {
       const image = (await reader.getPage(0)).images?.[0];
       expect(image?.data).toEqual(
         Uint8Array.of(255, 255, 255, 175, 175, 175, 95, 95, 95, 15, 15, 15),
       );
-      await expect(bounded.getPage(0)).rejects.toThrow(/expanded grayscale image/);
     } finally {
       reader.close();
-      bounded.close();
+    }
+  });
+
+  it("keeps selectable text when an 8-bit scan would exceed the RGB budget", async () => {
+    const pdf = syntheticImagePdf({
+      id: "bounded-gray",
+      width: 8,
+      height: 8,
+      colorSpace: "/DeviceGray",
+      pixels: new Uint8Array(64),
+      content: "/Im Do BT (Label) Tj ET",
+    });
+    const reader = await openPdf(memorySource(pdf), { maxDecodedStreamBytes: 100 });
+    try {
+      const page = await reader.getPage(0);
+      expect(page.images ?? []).toHaveLength(0);
+      expect(page.spans.map((part) => part.text)).toEqual(["Label"]);
+    } finally {
+      reader.close();
     }
   });
 

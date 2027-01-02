@@ -17,9 +17,8 @@ export async function rasterPixels(
     return undefined;
   }
   const rgbSize = width * height * 3;
-  if (gray && rgbSize > reader.limits.maxDecodedStreamBytes) {
-    throw new Error("expanded grayscale image exceeds configured decoded stream byte limit");
-  }
+  // Skip only this scan if RGB expansion would exceed the stream budget.
+  if (gray && rgbSize > reader.limits.maxDecodedStreamBytes) return undefined;
   const samples = await reader.decodeStream(stream);
   if (samples.length !== (gray ? width * height : rgbSize)) return undefined;
   let data = samples;

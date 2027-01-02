@@ -138,6 +138,32 @@ describe("structured extraction quality gate", () => {
     },
   );
 
+  it("keeps Hebrew fragments in logical order and spaces words inside ruled cells", () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      paths: [170, 140, 110].map((y) => ({ d: `M10 ${y}L190 ${y}`, stroke: "#000000" })),
+      spans: reorderBidiLines(
+        [150, 120].flatMap((y) => [
+          span("ב", 20, y, 7),
+          span("א", 27, y, 7),
+          span("ד", 120, y, 7),
+          span("ג", 132, y, 7),
+        ]),
+      ),
+    };
+    const table = structurePage(page).tables[0];
+    if (!table) throw new Error("missing ruled table");
+    expect(table.reasons).toContain("horizontal-row-rules");
+    expect(tableToRows(table)).toEqual([
+      ["אב", "ג ד"],
+      ["אב", "ג ד"],
+    ]);
+    expect(table.cells[0]?.spans.map((part) => part.text)).toEqual(["א", "ב"]);
+  });
+
   it("separates adjacent RTL cells in a mixed-direction table", () => {
     const page: ExtractedPage = {
       number: 1,
