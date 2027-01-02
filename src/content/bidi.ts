@@ -37,7 +37,7 @@ export function reorderBidiLines(spans: TextSpan[]): TextSpan[] {
       const first = reordered[0] as TextSpan;
       const wordInset =
         /\s/u.test(text) && /[\u0590-\u05FF]/u.test(text) ? first.fontSize * 0.035 : 0;
-      if (reordered.length > 1 && first.bounds.x !== left + wordInset) {
+      if (first.bounds.x !== left + wordInset) {
         first.originalX = first.bounds.x;
       }
       first.bounds.x = left + wordInset;

@@ -99,30 +99,44 @@ describe("structured extraction quality gate", () => {
     expect(page.spans[0]?.bounds.x).toBe(20);
   });
 
-  it.each([
-    ["אבגד", "דגבא"],
-    ["ابتث", "ابتث"],
-  ])("orders table cells by position after bidi reordering for %s", async (visual, logical) => {
+  it("keeps a single Hebrew chunk at its original position for layout", () => {
     const page: ExtractedPage = {
       number: 1,
-      width: 400,
+      width: 200,
       height: 200,
       rotate: 0,
-      spans: reorderBidiLines(
-        [150, 130, 110].flatMap((y) =>
-          Array.from(visual, (text, i) => span(text, 20 + 100 * i, y, 20, 10)),
-        ),
-      ),
+      spans: reorderBidiLines([span("בא דג", 20, 100, 40, 10)]),
     };
-    const { tables } = structurePage(page);
-    expect(tables).toHaveLength(1);
-    const table = tables[0];
-    if (!table) throw new Error("missing RTL table");
-    expect(table.columns).toEqual([20, 120, 220, 320]);
-    expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => [...visual]));
-    const line = [...logical].join(" ");
-    await expect(extractText(page)).resolves.toBe([line, line, line].join("\n"));
+    expect(page.spans[0]?.bounds.x).toBeCloseTo(20.35);
+    expect(structurePage(page).lines[0]?.bounds.x).toBe(20);
   });
+
+  it.each([
+    ["א ב ג ד", "א ב ג ד", "ד ג ב א"],
+    ["با تث جح خد", "اب ثت حج دخ", "اب ثت حج دخ"],
+  ])(
+    "orders table cells by position after bidi reordering for %s",
+    async (visual, geometric, logical) => {
+      const page: ExtractedPage = {
+        number: 1,
+        width: 400,
+        height: 200,
+        rotate: 0,
+        spans: reorderBidiLines(
+          [150, 130, 110].flatMap((y) =>
+            visual.split(" ").map((text, i) => span(text, 20 + 100 * i, y, 20, 10)),
+          ),
+        ),
+      };
+      const { tables } = structurePage(page);
+      expect(tables).toHaveLength(1);
+      const table = tables[0];
+      if (!table) throw new Error("missing RTL table");
+      expect(table.columns).toEqual([20, 120, 220, 320]);
+      expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => geometric.split(" ")));
+      await expect(extractText(page)).resolves.toBe([logical, logical, logical].join("\n"));
+    },
+  );
 
   it("separates adjacent RTL cells in a mixed-direction table", () => {
     const page: ExtractedPage = {
