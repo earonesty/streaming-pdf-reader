@@ -23,6 +23,8 @@ export interface TextSpan {
   characterSpacing?: number | undefined;
   wordSpacing?: number | undefined;
   bounds: Rect;
+  /** PDF chunk position before logical RTL text was anchored at the line start. */
+  originalX?: number | undefined;
   direction: "ltr" | "rtl" | "ttb";
   /** PDF page-resource font identifier, such as `F1`. */
   fontName?: string | undefined;

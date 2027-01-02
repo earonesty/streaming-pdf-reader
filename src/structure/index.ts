@@ -480,8 +480,11 @@ function splitCells(line: TextLine): Array<{ bounds: Rect; spans: TextSpan[] }> 
     else cells.push([span]);
   }
   // Column indices follow page geometry. Keep each cell's spans in reading order.
-  if (line.spans.every((span) => span.direction === "rtl")) cells.reverse();
-  return cells.map((spans) => ({ bounds: union(spans.map((span) => span.bounds)), spans }));
+  const result = cells.map((spans) => ({ bounds: union(spans.map((span) => span.bounds)), spans }));
+  if (line.spans.every((span) => span.direction === "rtl")) {
+    result.sort((left, right) => left.bounds.x - right.bounds.x);
+  }
+  return result;
 }
 
 function compatibleRows(

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { reorderBidiLines } from "../../src/content/bidi.js";
 import { type ExtractedPage, memorySource, openPdf, type TextSpan } from "../../src/index.js";
 import { fileSource } from "../../src/node.js";
 import { extractText, structurePage, tableToHtml, tableToRows } from "../../src/structure/index.js";
@@ -84,26 +85,43 @@ describe("structured extraction quality gate", () => {
     await expect(extractText(page)).resolves.toBe("שלום עולםאב\nסוף");
   });
 
-  it("keeps RTL table columns in geometric order and line text in logical order", async () => {
+  it("measures contiguous Hebrew chunks before bidi anchoring", async () => {
+    const page: ExtractedPage = {
+      number: 1,
+      width: 200,
+      height: 200,
+      rotate: 0,
+      spans: reorderBidiLines(
+        Array.from("דגבא", (text, i) => span(text, 20 + i * 7.22, 100, 7.22)),
+      ),
+    };
+    await expect(extractText(page)).resolves.toBe("אבגד");
+    expect(page.spans[0]?.bounds.x).toBe(20);
+  });
+
+  it.each([
+    ["אבגד", "דגבא"],
+    ["ابتث", "ابتث"],
+  ])("orders table cells by position after bidi reordering for %s", async (visual, logical) => {
     const page: ExtractedPage = {
       number: 1,
       width: 400,
       height: 200,
       rotate: 0,
-      spans: [150, 130, 110].flatMap((y) =>
-        Array.from("אבגד", (text, index) => ({
-          ...span(text, 320 - 100 * index, y, 20, 10),
-          direction: "rtl" as const,
-        })),
+      spans: reorderBidiLines(
+        [150, 130, 110].flatMap((y) =>
+          Array.from(visual, (text, i) => span(text, 20 + 100 * i, y, 20, 10)),
+        ),
       ),
     };
     const { tables } = structurePage(page);
     expect(tables).toHaveLength(1);
-    expect(tables[0]?.columns).toEqual([20, 120, 220, 320]);
     const table = tables[0];
     if (!table) throw new Error("missing RTL table");
-    expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => ["ד", "ג", "ב", "א"]));
-    await expect(extractText(page)).resolves.toBe("א ב ג ד\nא ב ג ד\nא ב ג ד");
+    expect(table.columns).toEqual([20, 120, 220, 320]);
+    expect(tableToRows(table)).toEqual(Array.from({ length: 3 }, () => [...visual]));
+    const line = [...logical].join(" ");
+    await expect(extractText(page)).resolves.toBe([line, line, line].join("\n"));
   });
 
   it("separates adjacent RTL cells in a mixed-direction table", () => {

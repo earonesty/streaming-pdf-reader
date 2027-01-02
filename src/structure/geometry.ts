@@ -8,15 +8,22 @@ import type { ExtractedPage, Rect, TextSpan } from "../types.js";
  * a reader sees after both the text matrix and page rotation are applied.
  */
 export function semanticGeometryPage(page: ExtractedPage): ExtractedPage {
-  if (page.rotate === 0) return page;
+  // Restore PDF positions before measuring gaps, grouping cells or applying /Rotate.
+  if (page.rotate === 0 && !page.spans.some((span) => span.originalX !== undefined)) return page;
   const quarterTurn = page.rotate === 90 || page.rotate === 270;
   return {
     ...page,
     width: quarterTurn ? page.height : page.width,
     height: quarterTurn ? page.width : page.height,
     rotate: 0,
-    spans: page.spans.map((span) => semanticGeometrySpan(span, page)),
-    ...(page.fills
+    spans: page.spans.map((span) => {
+      const positioned =
+        span.originalX === undefined
+          ? span
+          : { ...span, originalX: undefined, bounds: { ...span.bounds, x: span.originalX } };
+      return page.rotate === 0 ? positioned : semanticGeometrySpan(positioned, page);
+    }),
+    ...(page.rotate !== 0 && page.fills
       ? {
           fills: page.fills.map((fill) => ({
             ...fill,

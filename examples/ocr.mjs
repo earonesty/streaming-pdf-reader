@@ -53,7 +53,9 @@ async function ocr({ data, format, width, height, transform }, page) {
   const image =
     format === "jpeg" ? sharp(data) : sharp(data, { raw: { width, height, channels: 3 } });
   // PDF placement is counterclockwise, while display rotation is clockwise.
-  const [a, b] = transform;
+  const [a, b, c, d] = transform;
+  // A reflection reverses handedness. Flip the scan vertically before turning its x axis.
+  if (a * d - b * c < 0) image.flip();
   const angle = page.rotate - (Math.atan2(b, a) * 180) / Math.PI;
   return recognizer.read(image.rotate(angle, { background: "white" }).toColourspace("srgb"));
 }
